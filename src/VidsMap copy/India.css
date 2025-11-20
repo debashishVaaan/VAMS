@@ -1,0 +1,161 @@
+/* ///.................. CSS FILE BELOW    live stream and replay and FINALLLL CSS ............................................................. */
+
+
+html,
+body,
+#root,
+#map-container {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+}
+
+#map-container {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    /* Ensures the container uses the full viewport height */
+    overflow: hidden;
+    /* Prevents overflow to avoid scrollbars */
+}
+
+#map {
+    flex: 1;
+    /* Ensures the map element expands to fill the container */
+    min-height: 0;
+    /* Ensures no minimum height is enforced */
+}
+
+.style-dropdown {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    z-index: 1;
+    padding: 10px 20px;
+    background-color: #4caf8c;
+    border: none;
+    color: white;
+    text-align: center;
+    text-decoration: none;
+    display: inline-block;
+    font-size: 16px;
+    border-radius: 5px;
+    transition: background-color 0.3s ease;
+    cursor: pointer;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.style-dropdown:hover {
+    background-color: #54af4c;
+}
+
+.marker {
+    width: 28px;
+    height: 28px;
+    background-color: #2196F3;
+    border-radius: 50%;
+    border: 2px solid #fff;
+    cursor: pointer;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    transition: transform 0.2s ease;
+}
+
+.marker:hover {
+    transform: scale(1.2);
+}
+
+.mapboxgl-popup {
+    max-width: 200px;
+    font-family: 'Arial', sans-serif;
+}
+
+.mapboxgl-popup h3 {
+    margin: 10px 0;
+    font-size: 16px;
+    font-weight: bold;
+}
+
+.mapboxgl-popup p {
+    margin: 0;
+    font-size: 14px;
+}
+
+.mapboxgl-ctrl-geolocate {
+    position: absolute;
+    top: 0px;
+    right: 0px;
+    z-index: 1;
+    padding: 10px;
+    background-color: #4caf8c;
+    border: 2px solid #fff;
+    border-radius: 5px;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    cursor: pointer;
+    transition: background-color 0.3s ease, transform 0.2s ease;
+}
+
+.mapboxgl-ctrl-geolocate:hover {
+    background-color: #45a049;
+    transform: scale(1.1);
+}
+
+.mapboxgl-ctrl-geolocate button {
+    color: white;
+    font-size: 16px;
+}
+
+.live-stream-btn {
+    padding: 5px 8px;
+    background-color: #4caf8c;
+    border: none;
+    color: white;
+    text-align: center;
+    text-decoration: none;
+    display: inline-block;
+    font-size: 10px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: background-color 0.3s ease, transform 0.2s ease;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.live-stream-btn:hover {
+    background-color: #614caf;
+    transform: scale(1.1);
+}
+
+.live-stream-btn:active {
+    background-color: #3e8e41;
+    transform: scale(1.05);
+}
+
+
+.view-replay-btn {
+    padding: 5px 8px;
+    background-color: #478ed1;
+    border: none;
+    color: white;
+    text-align: center;
+    text-decoration: none;
+    display: inline-block;
+    font-size: 10px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: background-color 0.3s ease, transform 0.2s ease;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.view-replay-btn:hover {
+    background-color: #614caf;
+    transform: scale(1.1);
+}
+
+.view-replay-btn:active {
+    background-color: #3e8e41;
+    transform: scale(1.05);
+}

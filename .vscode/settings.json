@@ -1,0 +1,10 @@
+{
+    "editor.defaultFormatter": "BDSoftware.format-on-auto-save",
+    "editor.formatOnSave": true,
+    "[json]": {
+        "editor.defaultFormatter": "vscode.json-language-features"
+    },
+    "[javascript]": {
+        "editor.defaultFormatter": "vscode.typescript-language-features"
+    }
+}

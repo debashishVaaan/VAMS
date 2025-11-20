@@ -1,0 +1,50 @@
+.newuserContainer {
+  margin: 0 auto;
+  /* padding: 5px 30px; */
+  /* width: 100%; */
+  /* max-height: calc(93vh - 10px); */
+  /* background: rgb(248, 247, 247); */
+  /* box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1); */
+  /* border-radius: 8px; */
+  max-width: 1200px;
+  overflow-y: auto;
+  /* Add vertical scrolling */
+  /* display: flex; */
+  /* flex-direction: column; */
+}
+
+.form-input {
+  font-size: 1rem;
+  width: 200px;
+  height: 40px;
+  padding: 0.5rem;
+  border: 2px solid #4a90e2;
+  outline: none;
+  transition: border-color 0.3s ease;
+}
+
+.form-input:focus {
+
+  border-color: #3182ce;
+}
+
+@media (max-width: 480px) {
+  .users-page-pagination-container {
+    bottom: 50px !important;
+  }
+
+  .newuserContainer {
+    max-height: calc(85vh - 10px);
+  }
+
+}
+
+@media (max-width:376px) {
+  .newuserContainer {
+    max-height: calc(100vh - 90px);
+  }
+
+  .newuserinner {
+    margin-top: 150px;
+  }
+}

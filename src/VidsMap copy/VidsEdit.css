@@ -1,0 +1,59 @@
+.vids-submit {
+    display: flex;
+    justify-content: flex-start; /* Align items to the start of the flex container */
+    gap: 20px; /* Add space between the buttons */
+    /* margin-top: 20px; */
+  }
+  
+  .vids-submit input[type="submit"],
+  .vids-submit .back-button {
+    background-color: #2aea4a; /* Change to your preferred color */
+    color: white;
+    /* padding: 12px 24px; */
+    border: none;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 16px; /* Uniform font size */
+    font-weight: 500; /* Uniform font weight */
+    text-transform: uppercase; /* Optional: Makes text uppercase */
+    letter-spacing: 1px; /* Optional: Adds space between letters */
+    transition: background-color 0.3s ease, transform 0.3s ease; /* Smooth transition for background color and slight scale on hover */
+    min-width: 100px; /* Minimum width to keep button sizes consistent */
+    text-align: center; /* Center text within button */
+  }
+  
+  .vids-submit input[type="submit"]:hover,
+  .vids-submit .back-button:hover {
+    background-color: #2aea4a; /* Darker shade on hover */
+    transform: scale(1.05); /* Slight scaling on hover */
+  }
+  
+  .vids-submit .back-button {
+    background-color: #0056b3; /* Different color for the back button */
+  }
+  
+  .vids-submit .back-button:hover {
+    background-color: #0056b3; /* Darker shade for the back button on hover */
+  }
+  
+  /* Ensure buttons have the same height */
+  .vids-submit input[type="submit"],
+  .vids-submit .back-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    /* height: 48px; */
+  }
+  
+  /* Add box-shadow for better look */
+  .vids-submit input[type="submit"],
+  .vids-submit .back-button {
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1); /* Slight shadow for better appearance */
+  }
+  
+  .vids-submit input[type="submit"]:hover,
+  .vids-submit .back-button:hover {
+    box-shadow: 0 6px 8px rgba(0, 0, 0, 0.15); /* Slightly more pronounced shadow on hover */
+  }
+  
+  

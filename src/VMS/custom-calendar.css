@@ -1,0 +1,123 @@
+  /* Month Navigation */
+  .react-calendar__navigation {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0px;
+    /* Add spacing between elements */
+    margin-bottom: 10px;
+    padding-top: 1rem;
+  }
+
+
+  /* Dark Mode Variables */
+  :root[data-theme="dark"] {
+    --bg-color: #374151;
+    --text-color: #ffffff;
+    --border-color: #444444;
+    --hover-bg-color: #333333;
+    --hover-text-color: #ffffff;
+  }
+
+  /* Light Mode Variables */
+  :root[data-theme="light"] {
+    --bg-color: #ffffff;
+    --text-color: #000000;
+    --border-color: #dddddd;
+    --hover-bg-color: #f0f0f0;
+    --hover-text-color: #000000;
+  }
+
+  .react-calendar__navigation button:hover {
+    background-color: #006edc !important;
+    /* Background color on hover */
+    color: var(--hover-text-color, #ffffff);
+    /* Text color on hover */
+    transition: background-color 0.3s, color 0.3s;
+    /* Smooth transition */
+  }
+
+  .react-calendar__month-view__weekdays {
+    font-size: 0.6rem;
+  }
+
+  /* Base Calendar Styles */
+  .react-calendar {
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    font-family: Arial, sans-serif;
+    font-size: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  /* Tile (date cells) */
+  .react-calendar__tile {
+    background-color: transparent;
+    color: inherit;
+    text-align: center;
+    padding: 0 5px;
+    height: 40px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+
+  /* Hover/Active States */
+  .react-calendar__tile:hover,
+  .react-calendar__tile:active {
+    background-color: var(--hover-bg-color);
+    color: var(--hover-text-color);
+  }
+
+
+  /* Dates with recordings */
+  .red-dot {
+    width: 5px;
+    height: 5px;
+    background-color: red;
+    border-radius: 50%;
+    margin: 0 auto;
+    /* Center the dot */
+    display: block;
+    margin-top: 2px;
+    /* Adjust spacing for dots */
+  }
+
+
+
+  /* Remove Red Text for Weekends (default) */
+  .react-calendar__month-view__weekdays {
+    color: var(--text-color);
+  }
+
+  .react-calendar__navigation span {
+    min-width: 100px;
+    /* Adjust as needed */
+  }
+
+  .react-calendar__navigation button {
+    min-width: 15px;
+  }
+
+  abbr {
+    text-decoration: none !important;
+  }
+
+  .react-calendar__tile--active {
+    background: #fff;
+    color: #1f1f1f;
+  }
+
+  /* Dates of other months (visible in the current view) */
+  .react-calendar__month-view__days__day--neighboringMonth {
+    color: gray !important;
+    opacity: 0.6;
+    /* Optional: Make them slightly faded */
+  }
+
+  .react-calendar__tile:not(.react-calendar__tile--neighboringMonth):hover {
+    background-color: #006edc;
+    color: var(--hover-text-color);
+    cursor: pointer;
+  }

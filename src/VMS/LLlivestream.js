@@ -1,0 +1,4977 @@
+import "../App.css";
+import React, { useRef } from "react";
+import { useEffect } from "react";
+import Navbar from "../Components/Navbar";
+import { logActivity } from "../logActivity";
+import {
+  FaArrowDown,
+  FaCamera,
+  FaChevronDown,
+  FaMoon,
+  FaSun,
+  FaVideo,
+} from "react-icons/fa";
+import { useState, useMemo } from "react";
+import axios from "axios";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faArrowLeft,
+  faBell,
+  faCamera,
+  faRecordVinyl,
+  faRectangleXmark,
+  faSearchMinus,
+  faSearchPlus,
+  faSpinner,
+  faSquareFull,
+  faTimes,
+} from "@fortawesome/free-solid-svg-icons";
+import {
+  FaAlignCenter,
+  FaArrowLeft,
+  FaArrowRight,
+  FaArrowUp,
+  FaDotCircle,
+  FaMinus,
+  FaPlus,
+} from "react-icons/fa";
+import Mpegts from "mpegts.js";
+import { faRefresh } from "@fortawesome/free-solid-svg-icons";
+// import AddGroupModal from './AddGroupModal'
+import RotateModal from "./RotateModal";
+import SnapModal from "./SnapModal";
+import MotionDetectionModal from "./MotionDetectionModal";
+import { Link } from "react-router-dom";
+import { faArrows } from "@fortawesome/free-solid-svg-icons/faArrows";
+import { faGears } from "@fortawesome/free-solid-svg-icons/faGears";
+import { faTh } from "@fortawesome/free-solid-svg-icons/faTh";
+import { faRotateRight } from "@fortawesome/free-solid-svg-icons/faRotateRight";
+import { faBolt } from "@fortawesome/free-solid-svg-icons/faBolt";
+import InstantModal from "./InstantModal";
+import { faClockRotateLeft } from "@fortawesome/free-solid-svg-icons/faClockRotateLeft";
+import VideoRotateModal from "./VideoRotateModal";
+import AlarmModal from "./AlarmModal";
+import { RiLayout2Fill } from "react-icons/ri";
+import { RiLayout4Fill } from "react-icons/ri";
+import { TfiLayoutAccordionSeparated } from "react-icons/tfi";
+import { BiSolidLayout } from "react-icons/bi";
+import { VscLayoutPanelLeft } from "react-icons/vsc";
+import { useEvents } from "../EventsContext";
+import { usePermission } from "../PermissionContext";
+import PermissionRequestModal from "../Components/PermissionRequestModal";
+
+
+export default function LLLive() {
+  const [motioncamera, setmotioncamera] = useState("");
+  const [smallRotate, setSmallRotate] = useState(false);
+  const [smallGrid, setSmallGrid] = useState(false);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+
+  const [presets, setPresets] = useState([]);
+  const [resolutions, setResolutions] = useState([]);
+  const [maxFrame, setMaxFrame] = useState(0);
+  const [minFrame, setMinFrame] = useState(0);
+
+
+
+  const [selectedPreset, setSelectedPreset] = useState("");
+  const [selectedRes, setSelectedRes] = useState("");
+
+
+
+  const [layout, setLayout] = useState(false);
+  const [layout1, setLayout1] = useState(false);
+  const [layout2, setLayout2] = useState(false);
+  const [removeGrid, setRemoveGrid] = useState(false)
+  const api_node = localStorage.getItem("api_node");
+  const apiUrl = localStorage.getItem("api");
+  const wsUrl = localStorage.getItem("ws");
+  const mode = localStorage.getItem("darkMode");
+  // const alarm = localStorage.getItem("alarms");
+  const checkingInterval = useRef([]);
+  const interval = useRef();
+  var metadata = useRef([]);
+  const [expand, setExpand] = useState(-1);
+  var checkWaitOrPlay = useRef([]);
+  var waitOrPlay = useRef([]);
+  var media = useRef([]);
+  var ports = useRef({});
+  var videoRotateRef = useRef([]);
+  var videoRotated = useRef();
+  var recordedChunks = useRef([]);
+  var clickTimeout = useRef(null);
+  var scrollTimeout = useRef(null);
+  var lastReload = useRef();
+  console.log("MODE IS " + mode);
+  const [darkMode, setDarkMode] = useState(mode);
+  const [eventPopUp, setEventPopUp] = useState(true);
+  const [connect, setConnect] = useState(true);
+
+  var ptzCamerasList = useRef({});
+  var cameraList = useRef([]);
+  var rotateList = useRef([]);
+  var dataUrl = useRef([]);
+  var idmap = useRef({});
+  const [ptzAndImage, setPtzAndImage] = useState(false);
+  // const [customRotate, setCustomRotate] = useState(false)
+  // const [ptzCamerasList, setPtzCamerasList] = useState({})
+  var currentCam = useRef("NONE");
+  // const [cameraList, setCameraList] = useState([])
+  // const [rotateList, setRotateList] = useState([])
+  // const [dataUrl, setDataUrl] = useState("")
+  const [ptzActive, setPtzActive] = useState(false);
+  //   var setGriduseRef(2)
+  const [grid, setGrid] = useState(2);
+  const [groups, setGroups] = useState([]);
+  const [isActive, setIsActive] = useState(false);
+  const [videoCount, setVideoCount] = useState(0);
+  const [rotate, setRotate] = useState(0);
+  const [showMotion, setShowMotion] = useState(false);
+  const [showInstant, setShowInstant] = useState(false);
+  const [motionVideo, setMotionVideo] = useState(false);
+  const [showRotate, setShowRotateModal] = useState(false);
+  const [showVideoRotate, setShowVideoRotateModal] = useState(false);
+  const [showSnap, setShowSnap] = useState(false);
+  // Alarm modal state and data
+  const [showAlarmModal, setShowAlarmModal] = useState(false);
+  const [alarmsState, setAlarmsState] = useState(() => {
+    try {
+      const raw = localStorage.getItem("alarms");
+      return raw ? JSON.parse(raw) : [];
+    } catch (e) {
+      return [];
+    }
+  });
+  const [logsState, setLogsState] = useState([]);
+
+  // Derived camera list suitable for AlarmModal (id/name/groupId)
+  const cameraListProp = React.useMemo(() => {
+    try {
+      return (cameraList.current || []).map((name) => ({ id: idmap.current[name] || name, name }));
+    } catch (e) {
+      return [];
+    }
+  }, [cameraList.current, idmap.current, groups]);
+
+  const deviceGroupsProp = React.useMemo(() => {
+    return (groups || []).map((g, i) => ({ id: g.group_name || g.id || i, name: g.group_name || g.all_cameras_group || `Group ${i}` }));
+  }, [groups]);
+
+  const ALARM_TYPES = useMemo(() => ([
+    { id: 'MOTION', name: 'motion' },
+    { id: 'ACCIDENT', name: 'accident' },
+    { id: 'STOPPED_VEHICLE', name: 'stopped-vehicle' },
+    { id: 'VIDEO_LOSS', name: 'video-loss' },
+  ]), []);
+
+  useEffect(() => {
+    const byType = {};
+    // If alarms is an array of objects which may have .id, .type or .name
+    (alarmsState || []).forEach(a => {
+      const key = (a.type || a.id || a.name || '').toString().toUpperCase();
+      byType[key] = { ...a };
+    });
+
+    const initial = ALARM_TYPES.map(t => {
+      const existing = byType[t.id];
+      if (existing) {
+        // normalize fields we expect
+        return {
+          id: t.id,
+          name: t.name,
+          enabled: !!existing.enabled,
+          popup: !!existing.popup,
+          sound: !!existing.sound,
+          preRecordDefault: typeof existing.preRecordDefault === 'number' ? existing.preRecordDefault : (existing.preRecordDefault ? parseInt(existing.preRecordDefault) || 0 : 0),
+          preRecordByCamera: existing.preRecordByCamera ? { ...existing.preRecordByCamera } : {},
+        };
+      }
+      return {
+        id: t.id,
+        name: t.name,
+        enabled: true,
+        popup: true,
+        sound: true,
+        preRecordDefault: 0,
+        preRecordByCamera: {},
+      };
+    });
+
+    setAlarmsState(initial);
+    localStorage.setItem("alarms", JSON.stringify(initial));
+  }, []);
+
+  const handleSaveAlarmSettings = (updated) => {
+    setAlarmsState(updated);
+    try { localStorage.setItem("alarms", JSON.stringify(updated)); } catch (e) { }
+    console.log("Alarm settings saved:", updated);
+  };
+
+  const handleArchiveLogs = (ids) => {
+    setLogsState(prev => prev.filter(l => !ids.includes(l.id)));
+    console.log("Archived logs:", ids);
+  };
+  const [brightness, setBrightness] = useState(0);
+  const [contrast, setContrast] = useState(0);
+  const [saturation, setSaturation] = useState(0);
+  const [sharpness, setSharpness] = useState(0);
+  const [backLightComp, setBackLight] = useState(false);
+  const [exposure, setExposure] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const [irCutFilter, setIrCutFilter] = useState(false);
+  const [gamepad, setGamepad] = useState(null);
+  const [zoomSpeed, setZoomSpeed] = useState(0)
+  const [panSpeed, setPanSpeed] = useState(0)
+  const [tiltSpeed, setTiltSpeed] = useState(0)
+  const [newPreset, setNewPreset] = useState("")
+  const [selectedPresets, setSelectedPresets] = useState([])
+
+
+
+  const [wideDynamicRange, setDynamicRange] = useState(false);
+  const [whiteBalance, setWhiteBalance] = useState(false);
+  var hlsArr = useRef([]);
+  // const [showModal, setShowModal] = useState(false)
+  // const [hlsArr, setHlsArr] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}]);
+  const [startStopRecording, setStartStopRecording] = useState(new Array(226).fill(true));
+
+  var videoLoaded = useRef([]);
+  let flagForVideoDrag = false;
+  let flagForGroupDrag = false;
+  let i;
+  let motionVideoElement = document.createElement("video");
+  const motionVideoRef = useRef(motionVideoElement);
+  motionVideoElement.setAttribute("ref", motionVideoRef);
+  function handleRotateModal() {
+    setShowRotateModal(true);
+  }
+  function handleVideoRotateModal() {
+    setShowVideoRotateModal(true);
+  }
+  function handleSnapModal() {
+    setShowSnap(true);
+  }
+  function handleSnapClose() {
+    setShowSnap(false);
+  }
+
+  function handleInstantClose(hls) {
+    setShowInstant(false);
+    try {
+      hls.detachMedia();
+      hls.destroy();
+    } catch (e) {
+      console.log(e);
+    }
+  }
+  function handleMotionClose(hls) {
+    setShowMotion(false);
+    try {
+      hls.current.unload();
+      hls.current.detachMediaElement();
+      hls.current.destroy();
+    } catch (e) {
+      console.log(e);
+    }
+  }
+
+  function handleInstant(i) {
+    const center = document.getElementById("cen-" + parseInt(i));
+    localStorage.setItem("instantCamera", center.innerText);
+    setShowInstant(true);
+  }
+  function handleMotion() {
+    setShowMotion(true);
+  }
+  function handleVideoRotateClose() {
+    setShowVideoRotateModal(false);
+  }
+  function handleRotateClose() {
+    setShowRotateModal(false);
+  }
+  // async function handleOnClose() {
+  //   setShowModal(false)
+  //   const groupData = await axios.get(apiUrl+'camera_group_list/').catch((res)=>{
+  //     console.log(res)
+  //   })
+  //   try{
+  //     setGroups(groupData.data)
+
+  //   }catch(e){
+  //     console.log(e)
+  //   }
+
+  // }
+  // function handleAddGroup() {
+  //   setShowModal(true)
+  // }
+  function handlePlayerError(error) {
+    if (error.type === Mpegts.ErrorTypes.NETWORK_ERROR) {
+      console.warn("Network error detected. Attempting to reconnect...");
+      // reconnectToStream(url, vid, index);
+    } else if (error.type === Mpegts.ErrorTypes.MEDIA_ERROR) {
+      console.warn("Media error detected. Attempting to recover...");
+      // reconnectToStream(url, vid, index);
+    } else {
+      console.error("Unhandled error:", error);
+      alert("An error occurred while streaming. Please refresh or try again later.");
+    }
+  }
+
+  async function createHLS(url, vid, i) {
+    try {
+      metadata.current[i] = false;
+      waitOrPlay.current[i] = "l";
+      checkWaitOrPlay.current[i] = Date.now();
+      vid.controls = false;
+      var player = Mpegts.createPlayer(
+        {
+          type: "mse", // could also be mpegts, m2ts, flv, mse
+          isLive: true,
+          // url: 'http://192.168.10.88:3001/cam9'
+          url: url,
+          hasAudio: false,
+        },
+        config
+
+      );
+      player.attachMediaElement(vid);
+      player.on("error", (err) => {
+        console.log("error", err);
+      });
+      player.load();
+      // player.play();
+
+      // player.on(Mpegts.Events.LOADING_COMPLETE, () => {
+      //   console.log("LOADING COMPLETED");
+      //   const urll = player._statisticsInfo?.url || "";
+      //   const cameraName = urll.split("/").pop(); // Get the last part of the URL
+      //   console.log("Camera Name:", urll);
+      // });
+      player.on(Mpegts.Events.METADATA_ARRIVED, () => {
+        metadata.current[i] = true;
+      });
+      player.on(Mpegts.Events.ERROR, (e) => {
+        console.log(e);
+      });
+      player.on(Mpegts.ErrorTypes.MEDIA_ERROR, (e) => {
+        console.log(e);
+      });
+      player.on(Mpegts.ErrorTypes.NETWORK_ERROR, (e) => {
+        console.log(e);
+      });
+      player.on(Mpegts.ErrorTypes.OTHER_ERROR, (e) => {
+        console.log(e);
+        handlePlayerError(e);
+      });
+
+      hlsArr.current[i] = {
+        hls: player,
+        url: url,
+        video: vid,
+      };
+
+
+    } catch (e) {
+      console.log(e);
+    }
+
+  }
+
+  const container = useRef(null);
+  const bigVideo = useRef(null)
+
+  const isDragging = useRef(false);
+  const startX = useRef(0)
+  const startY = useRef(0)
+
+  const [zoomState, setZoomState] = useState(false)
+
+  // let startX, startY;
+  const zoomEnabled = useRef(false); // Zoom starts disabled
+  const selectionBox = useRef(null);
+
+
+  function toggleZoom() {
+    // const toggleButton = document.getElementById('toggle-zoom');
+    // selectionBox.style.display = 'block';
+    let value = zoomEnabled.current
+    setZoomState(!zoomState)
+    // toggleButton.innerText = !value ? 'Disable Zoom' : 'Enable Zoom';
+    zoomEnabled.current = !value
+    bigVideo.current.style.transform = 'none';
+    if (!zoomEnabled.current && isDragging.current) {
+      // Cancel any active dragging
+      isDragging.current = false
+      selectionBox.current.style.display = 'none';
+    }
+  }
+
+  function startDragging(e) {
+    if (!zoomEnabled.current) return;
+
+    // if (bigVideo.current.style.transform.length < 25 && bigVideo.current.style.transform.length > 5) {
+    //   // resetZoom()
+    //   bigVideo.current.style.transform = 'none';
+
+    // }
+
+    console.log(bigVideo.current.style.transform)
+    console.log("DRAGGGGGGINGGNG STARTED")
+
+
+    const rect = container.current.getBoundingClientRect();
+    startX.current = e.clientX - rect.left;
+    startY.current = e.clientY - rect.top;
+    isDragging.current = true
+
+    selectionBox.current.style.left = startX.current + 'px';
+    selectionBox.current.style.top = startY.current + 'px';
+    selectionBox.current.style.width = '0px';
+    selectionBox.current.style.height = '0px';
+    selectionBox.current.style.display = 'block';
+  }
+
+  function drag(e) {
+    if (!isDragging.current || !zoomEnabled.current) return;
+    console.log("DRAGGGGGGINGGNG STARTED")
+    const rect = container.current.getBoundingClientRect();
+    let currentX = e.clientX - rect.left;
+    let currentY = e.clientY - rect.top;
+
+    let width = Math.abs(currentX - startX.current);
+    let height = Math.abs(currentY - startY.current);
+    let left = Math.min(startX.current, currentX);
+    let top = Math.min(startY.current, currentY);
+
+    selectionBox.current.style.width = width + 'px';
+    selectionBox.current.style.height = height + 'px';
+    selectionBox.current.style.left = left + 'px';
+    selectionBox.current.style.top = top + 'px';
+  }
+
+  function stopDragging(e) {
+    if (!isDragging.current || !zoomEnabled.current) return;
+    console.log("DRAGGGGGGINGGNG STOPPED")
+    isDragging.current = false
+
+    selectionBox.current.style.display = 'none';
+
+    const rect = container.current.getBoundingClientRect();
+    const endX = e.clientX - rect.left;
+    const endY = e.clientY - rect.top;
+
+    const selectionWidth = Math.abs(endX - startX.current);
+    const selectionHeight = Math.abs(endY - startY.current);
+    const selectionLeft = Math.min(startX.current, endX);
+    const selectionTop = Math.min(startY.current, endY);
+
+    if (selectionWidth < 10 || selectionHeight < 10) return;
+
+    const containerWidth = container.current.offsetWidth;
+    const containerHeight = container.current.offsetHeight;
+    const scaleX = containerWidth / selectionWidth;
+    const scaleY = containerHeight / selectionHeight;
+    const scale = Math.min(scaleX, scaleY);
+
+    const centerX = (selectionLeft + selectionWidth / 2);
+    const centerY = (selectionTop + selectionHeight / 2);
+    const translateX = (containerWidth / 2 - centerX) * scale;
+    const translateY = (containerHeight / 2 - centerY) * scale;
+
+    bigVideo.current.style.transform = `translate(${translateX}px, ${translateY}px) scale(${scale})`;
+  }
+
+  function resetZoom() {
+    bigVideo.current.style.transform = 'none';
+    if (isDragging.current) {
+      isDragging.current = false
+      selectionBox.current.style.display = 'none';
+    }
+    setZoomState(!zoomState)
+  }
+
+  // useEffect(() => {
+  //     const handleRuntimeException = (event) => {
+  //         event.preventDefault(); // Prevents the error from propagating
+  //       if (event.error && event.error.name === 'RuntimeException') {
+  //         console.log(event)
+  //         // console.error('Caught RuntimeException:', event.error.message || 'undefined');
+  //         // console.trace()
+  //         // Add your custom handling logic here
+  //       }
+  //     };
+
+  //     window.addEventListener('error', handleRuntimeException);
+
+  //     return () => {
+  //       window.removeEventListener('error', handleRuntimeException);
+  //     };
+  //   }, []);
+  // inside the component that controls the drawer
+  // useEffect(() => {
+  //   if (!ptzActive) return; // run only when drawer is open
+
+  //   const stopEscape = (e) => {
+  //     if (e.key === 'Escape' || e.code === 'Escape') {
+  //       // stop other listeners (Flowbite or any global handler)
+  //       e.stopImmediatePropagation();
+  //       e.preventDefault();
+  //       const fullElement = document.getElementById("vid-div-full")
+
+  //       if (!fullElement.classList.contains('hidden')) {
+  //         resetZoom();
+  //         if (zoomEnabled.current) toggleZoom();
+  //         setRemoveGrid(false)
+  //         exitfull()
+  //         // resetZoom();
+  //         // if (zoomEnabled.current) toggleZoom();
+  //         // setRemoveGrid(false);
+  //         // fullscreen({ target: document.getElementById("hls-225") });
+  //       }
+  //     }
+  //   };
+
+  //   // use capture to run before other handlers
+  //   document.addEventListener('keydown', stopEscape, true);
+  //   return () => document.removeEventListener('keydown', stopEscape, true);
+  // }, [ptzActive]);
+
+  useEffect(() => {
+    let end
+    if (layout)
+      end = 21
+    else
+      end = 226
+    for (let i = 0; i < end; i++) {
+      if (videoLoaded.current[i]) {
+        const url = hlsArr.current[i].url;
+
+        const video = hlsArr.current[i].video;
+        checkingInterval.current[i] = setInterval(() => {
+          // console.log((document.getElementById("cen-"+(i)).innerText+" status is "+(Date.now() - checkWaitOrPlay.current[i])))
+          // if (waitOrPlay.current[i] == 'l' && (Date.now() - checkWaitOrPlay.current[i]) >= 2500) {
+          //         hlsArr.current[i].hls.unload()
+          //         hlsArr.current[i].hls.load()
+          //         hlsArr.current[i].hls.attachMediaElement(video)
+
+          //     // console.log("returning from interval right now ")
+          //     return
+          // }
+          // console.log("checking " + i + " " + waitOrPlay.current[i] + ' ' + (Date.now() - checkWaitOrPlay.current[i]) + ' ' + checkWaitOrPlay.current[i])
+          if (
+            waitOrPlay.current[i] !== "p" &&
+            Date.now() - checkWaitOrPlay.current[i] >= 2500
+          ) {
+            try {
+              hlsArr.current[i].hls.detachMediaElement();
+              hlsArr.current[i].hls.unload();
+              hlsArr.current[i].hls.destroy();
+              createHLS(url, video, i);
+            } catch (err) {
+              console.log(err);
+            }
+          }
+          // else if (
+          //     (waitOrPlay.current[i] !== 'p')
+          //     &&
+          //     (Date.now() - checkWaitOrPlay.current[i] >= 750)) {
+          //     // console.log("reloading " + i + " " + waitOrPlay.current[i] + " metadata: " + metadata.current[i])
+          //     // console.log("current time is "+ JSON.stringify(hlsArr.current[i].hls.buffered))
+          //     try {
+
+          //         // reloadVideo(i)
+          //         // const center = document.getElementById('cen-' + parseInt(i))
+          //         // const innertext = center.innerText
+          //         // removeVideo(i)
+          //         // console.log("destroying " + i + " " + waitOrPlay.current[i] + ' ' + (Date.now() - checkWaitOrPlay.current[i]) + ' ' + checkWaitOrPlay.current[i])
+          //         // if(video.readyState!=4){
+
+          //         // if(waitOrPlay.current[i] == 'l'){
+          //         //     hlsArr.current[i].hls.destroy()
+          //         //         hlsArr.current[i].hls.detachMediaElement()
+          //         //         createHLS(url, video, i)
+          //         // }
+          //         // else{
+
+          //         hlsArr.current[i].hls.unload()
+          //         hlsArr.current[i].hls.load()
+          //         hlsArr.current[i].hls.play().catch(err => {
+          //             console.log(err)
+          //         })
+          //         // // }
+          //         //         // hlsArr.current[i].hls.attachMediaElement(video)
+          //         // }
+
+          //         // video.play().catch(err=>{
+          //         //     console.log(err)
+          //         // })
+
+          //         // hlsArr.current[i].hls.pause()
+          //         // hlsArr.current[i].hls.play()
+
+          //         // hlsArr.current[i].hls.destroy()
+          //         // hlsArr.current[i].hls.detachMediaElement()
+          //         // createHLS(url, video, i)
+          //     } catch (e) {
+          //         console.log(e)
+          //     }
+          //     // return ()=>clearInterval(checkingInterval.current[numid])
+          // }
+        }, 2500);
+      }
+    }
+    return () => {
+      for (let i = 0; i < 226; i++) {
+        // if (videoLoaded.current[i]) {
+
+        //   if (waitOrPlay.current[i] !== 'p' && Date.now() - checkWaitOrPlay.current[i] >= 2500) {
+        //     checkWaitOrPlay.current[i] = Date.now()
+        //     const hls = hlsArr.current[i].hls
+        //   // const center = document.getElementById('cen-' + parseInt(i))
+        //   // const innertext = center.innerText
+        //   const url = hlsArr.current[i].url
+        //   const video = hlsArr.current[i].video
+        //   // removeVideo(i)
+        //   hlsArr.current[i].hls.destroy()
+        //   hlsArr.current[i].hls.detachMediaElement()
+        //   // createHLS(url, video, i)
+        //     // return ()=>clearInterval(checkingInterval.current[numid])
+        //   }
+        // }
+        if (checkingInterval.current[i]) {
+          clearInterval(checkingInterval.current[i]);
+          checkingInterval.current[i] = null;
+        }
+      }
+    };
+  });
+
+  let previousKey = useRef("");
+  useEffect(() => {
+    // Function to handle keydown events
+    const handleKeyDown = (event) => {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      console.log("Key pressed:", {
+        key: event.key,
+        keyCode: event.keyCode,
+        which: event.which,
+        altKey: event.altKey,
+        ctrlKey: event.ctrlKey,
+        shiftKey: event.shiftKey,
+      });
+      const fullElement = document.getElementById("vid-div-full")
+      const gridValue = layout ? 12 : (layout1 ? 21 : (layout2 ? 14 : (grid + 1) * (grid + 1)));
+      if (fullElement.classList.contains('hidden') && ["ArrowRight", "d", "D"].includes(event.key)) {
+        setSelectedIndex((prev) => (prev + 1) % (gridValue));
+      } else if (fullElement.classList.contains('hidden') && ["ArrowLeft", "a", "A"].includes(event.key)) {
+        setSelectedIndex((prev) => (prev - 1 + gridValue) % (gridValue));
+      } else if (fullElement.classList.contains('hidden') && ["ArrowUp", "w", "W"].includes(event.key)) {
+        setSelectedIndex((prev) => (prev - grid - 1 + gridValue) % (gridValue));
+      } else if (fullElement.classList.contains('hidden') && ["ArrowDown", "s", "S"].includes(event.key)) {
+        setSelectedIndex((prev) => (prev + grid + 1) % (gridValue));
+      } else if (fullElement.classList.contains('hidden') && event.key === "Enter") {
+        // Call your fullscreen function for selectedIndex
+        const videoElem = document.getElementById("hls-" + selectedIndex);
+        console.log(selectedIndex)
+        if (videoElem) {
+          fullscreen({ target: videoElem });
+        }
+      }
+      else if (!fullElement.classList.contains('hidden') && event.key == "Backspace") {
+        // event.stopImmediatePropagation();
+        // event.preventDefault();
+        // resetZoom();
+        // if (zoomEnabled.current) toggleZoom();
+        // setRemoveGrid(false)
+        // exitfull()
+
+
+        resetZoom();
+        if (zoomEnabled.current) toggleZoom();
+        setRemoveGrid(false);
+        fullscreen({ target: document.getElementById("hls-225") });
+      }
+      else if (event.key == "0" || event.key == "1") {
+        previousKey.current = "";
+        ptzStop();
+      } else if (event.key == "w" && previousKey.current != "w") {
+        previousKey.current = "w";
+        continuePtzUp();
+      } else if (event.key == "q" && previousKey.current != "q") {
+        previousKey.current = "q";
+        continuePtzUpLeft();
+      } else if (event.key == "e" && previousKey.current != "e") {
+        previousKey.current = "e";
+        continuePtzUpRight();
+      } else if (event.key == "a" && previousKey.current != "a") {
+        previousKey.current = "a";
+        continuePtzLeft();
+      } else if (event.key == "d" && previousKey.current != "d") {
+        previousKey.current = "d";
+        continuePtzRight();
+      } else if (event.key == "z" && previousKey.current != "z") {
+        previousKey.current = "z";
+        continuePtzDownLeft();
+      } else if (event.key == "s" && previousKey.current != "s") {
+        previousKey.current = "s";
+        continuePtzDown();
+      } else if (event.key == "f" && previousKey.current != "f") {
+        previousKey.current = "f";
+        continuePtzDownRight();
+      } else if (event.key == "Insert") {
+        decreaseIris();
+      } else if (event.key == "Delete") {
+        increaseIris();
+      } else if (event.key == "Home") {
+        decreaseFocus();
+      } else if (event.key == "End") {
+        increaseFocus();
+      } else if (event.key == "PageUp" && previousKey.current != "PageUp") {
+        previousKey.current = "PageUp";
+        continuePtzZoomIn();
+      } else if (event.key == "PageDown" && previousKey.current != "PageDown") {
+        previousKey.current = "PageDown";
+        continuePtzZoomOut();
+      }
+    };
+
+    // Function to handle keyup events
+    const handleKeyUp = (event) => {
+      console.log("Key released:", {
+        key: event.key,
+        keyCode: event.keyCode,
+        which: event.which,
+      });
+      if (event.key == "PageUp") {
+        previousKey.current = "";
+        ptzZoomIn();
+      } else if (event.key == "PageDown") {
+        previousKey.current = "";
+        ptzZoomOut();
+      }
+    };
+
+    // Add event listeners
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+
+    // Cleanup function to remove event listeners
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [grid, layout, layout1, layout2, selectedIndex, ptzActive]); // Em
+
+  // navigator.usb.getDevices().then((devices) => {
+  //     console.log(`Total devices: ${devices.length}`);
+  //     devices.forEach((device) => {
+  //       console.log(
+  //         `Product name: ${device.productName}, serial number ${device.serialNumber}`,
+  //       );
+  //     });
+  //   });
+
+  function checkwait(ev) {
+    let numid;
+    let id = ev.target.id;
+    if (id.length === 5) numid = parseInt(id[4]);
+    else if (id.length === 6) numid = id[4] + id[5];
+    else if (id.length === 7) numid = id[4] + id[5] + id[6];
+
+    // if (waitOrPlay.current[numid] == 'r')
+    //   return
+
+    waitOrPlay.current[numid] = "w";
+    checkWaitOrPlay.current[numid] = Date.now();
+  }
+
+  function checkplay(ev) {
+    let numid;
+    let id = ev.currentTarget.id;
+    if (id.length === 5) numid = parseInt(id[4]);
+    else if (id.length === 6) numid = id[4] + id[5];
+    else if (id.length === 7) numid = id[4] + id[5] + id[6];
+
+    waitOrPlay.current[numid] = "p";
+    checkWaitOrPlay.current[numid] = Date.now();
+    // console.log(hlsArr.current[numid].hls.buffered.end)
+  }
+
+  // const gridHandler = event => {
+  //   if(event.target.id == "1-grid"){
+  //     setGrid(0)
+  //   }
+  //   else if(event.target.id == "2-grid")
+  //   setGrid(1)
+  //   else
+  //   setGrid(2)
+  // }
+  const handleClick = (event) => {
+    // 👇️ toggle isActive state on click
+    setIsActive((current) => !current);
+  };
+
+
+  async function getCamerasList() {
+    // const data = await axios.get('http://127.0.0.1:8080/Recordings')
+    try {
+      const groupData = await axios
+        .get(apiUrl + "camera_group_list/")
+        .catch((res) => {
+          console.log(res);
+        });
+      groupData.data.map((group) => {
+        if (group.all_cameras_group) {
+          group.all_cameras.map((device) => {
+            console.log(" ports are : " + device.device_id);
+            idmap.current[device.device_name] = device.device_id
+            // ports.current[device.device_name] = ":400" + (parseInt(device.device_id) % 5) + "/";
+            ports.current[device.device_name] = "stream" + (parseInt(device.device_id) % 5) + "/";
+            ptzCamerasList.current[device.device_name] = [
+              device.ip_address,
+              device.username,
+              device.password,
+            ];
+            cameraList.current.push(device.device_name);
+          });
+        }
+      });
+      // console.log("List is" + cameraList)
+      // const data = await axios.get('http://192.168.0.15:8000/Recordings')
+
+      // console.log(data)
+      setGroups(groupData.data);
+      console.log(groupData.data);
+    } catch (e) {
+      console.log(e);
+    }
+    // setCameraList(cameraList => {
+    //   return [...data.data]
+    // })
+    // console.log('hi')
+    // console.log(cameraList)
+  }
+
+  async function firstLoad() {
+    let defaultGrid = 100;
+    if (sessionStorage.getItem("grid")) {
+      //   setGridparseInt(sessionStorage.getItem('grid'))
+      setGrid(parseInt(sessionStorage.getItem("grid")));
+      defaultGrid = parseInt(sessionStorage.getItem("grid"));
+      defaultGrid = (defaultGrid + 1) * (defaultGrid + 1);
+    }
+    for (let i = 0; i < defaultGrid; i++) {
+      let vid = document.getElementById("hls-" + parseInt(i));
+      if (!vid) return;
+      vid.controls = false;
+      if (sessionStorage.getItem("hls-" + i)) {
+        if (sessionStorage.getItem(parseInt(i) + "-angle")) {
+          console.log("inside first rotate");
+        }
+        videoLoaded.current[i] = true;
+        // videoLoaded.current[videoCount]=true;
+        // const hls = new Hls(config)
+        const video = document.getElementById("hls-" + parseInt(i));
+        const center = document.getElementById("cen-" + parseInt(i));
+        center.innerText = sessionStorage.getItem("hls-" + i).split("/")[1];
+        document.getElementById("id-" + parseInt(i)).innerText = sessionStorage.getItem("id-" + i)
+        const url = wsUrl + sessionStorage.getItem("hls-" + i);
+        console.log("url is " + url);
+        await createHLS(url, video, i);
+        const angle = sessionStorage.getItem(parseInt(i) + "-angle");
+        const scale = sessionStorage.getItem(parseInt(i) + "-scale");
+        console.log(angle + " " + scale);
+        videoRotateRef.current[
+          parseInt(i)
+        ].style.transform = `rotate(${angle}deg) scale(${scale})`;
+        setVideoCount((i + 1) % ((grid + 1) * (grid + 1)));
+      }
+    }
+  }
+
+  // function handleTimer() {
+  //   setToUse = new Set(cameraSet)
+  //   i = 0
+  //   interval.current = setInterval(() => {
+  //     rotateCameras();
+  //   }, 30000);
+  // }
+
+  // if (!rotate && interval.current) {
+  //   clearInterval(interval.current);
+  // }
+  // if (rotate) {
+  //   handleTimer();
+  // }
+
+  // window.addEventListener("unhandledrejection", (event) => {
+  //   event.preventDefault();
+  //   console.log({ message: event.reason.message });
+  // });
+
+  useEffect(() => {
+    // console.log(groups)
+    // console.log("heehaw")
+    // for (let group of groups)
+    //   console.log(group)
+    function handleTimer() {
+      i = 0;
+      interval.current = setInterval(() => {
+        rotateCameras();
+      }, rotate * 1000);
+    }
+
+    if (rotate === 0 && interval.current) {
+      clearInterval(interval.current);
+    }
+    if (rotate != 0) {
+      handleTimer();
+    }
+    return () => {
+      if (interval.current) {
+        clearInterval(interval.current);
+      }
+    };
+    // if(rotate){
+    //   setInterval(rotateCameras,50000)
+    // }
+  }, [rotate, grid, rotateList.current]);
+
+  useEffect(() => {
+    getCamerasList();
+    firstLoad();
+    return () => {
+      if (interval.current) {
+        clearInterval(interval.current);
+      }
+      for (var i in hlsArr.current) {
+        if (hlsArr.current[i].hls)
+          try {
+            hlsArr.current[i].hls.destroy();
+          } catch (e) {
+            console.log(e);
+          }
+      }
+    };
+  }, []);
+
+  function alertAudio(x) {
+    const message = new SpeechSynthesisUtterance();
+    message.rate = 1
+    const speechSynthesis = window.speechSynthesis;
+    const voiceList = speechSynthesis.getVoices();
+    console.log("GETTING AUDIO")
+    message.voice = voiceList[2];
+    if (x == 'motion')
+      message.text = "Motion Detected";
+    else if (x == 'accident')
+      message.text = "Accident Detected";
+    else if (x == 'stopped-vehicle')
+      message.text = "Stopped Vehicle Detected";
+    else if (x == 'video-loss')
+      message.text = "Video Loss Detected";
+    speechSynthesis.speak(message);
+  }
+
+  const [videoURL, setVideoURL] = useState("");
+  // events context (websocket messages will be pushed here)
+  const { addEvent } = useEvents();
+  const { hasPermission } = usePermission();
+
+  const [permModalOpen, setPermModalOpen] = useState(false);
+  const permActionRef = useRef(null);
+  const permModuleRef = useRef(null);
+  const permActivityRef = useRef(null);
+
+  const ensurePermission = (moduleName, activityName, action) => {
+    try {
+      if (hasPermission(moduleName, activityName)) {
+        action && action();
+        return;
+      }
+    } catch (e) {
+      console.error('hasPermission check failed', e);
+    }
+    permActionRef.current = action;
+    permModuleRef.current = moduleName;
+    permActivityRef.current = activityName;
+    setPermModalOpen(true);
+  };
+
+  const handlePermResult = (res) => {
+    if (res && res.granted) {
+      try {
+        permActionRef.current && permActionRef.current();
+      } catch (e) {
+        console.error('permission action failed', e);
+      }
+    }
+    permActionRef.current = null;
+    setPermModalOpen(false);
+  };
+
+  useEffect(() => {
+    let motionURL = localStorage.getItem("motion");
+    const socket = new WebSocket(motionURL, "echo-protocol");
+    socket.onconnect = function () {
+      console.log("connected");
+    };
+    socket.onmessage = function (event) {
+      // handleMotionClose();
+      let alarmValue = JSON.parse(localStorage.getItem("alarms"));
+      console.log("alarm value is " + JSON.stringify(alarmValue));
+      const data = JSON.parse(event.data);
+      if (!data.event) {
+        data.event = "motion"
+      }
+      console.log("websocket data is " + event.data);
+      console.log('devce is ' + ports.current[data.device_name] + data.device_name)
+      localStorage.setItem("videoURL", data.device_name);
+      setmotioncamera(data.device_name);
+      setVideoURL(ports.current[data.device_name] + data.device_name)
+
+      // push the incoming websocket message into the global events store
+      try {
+        addEvent({
+          type: data.event ? data.event : "motion",
+          device: data.device_name,
+          payload: data,
+        });
+      } catch (e) {
+        console.warn("Failed to add event to EventsContext", e);
+      }
+
+      alarmValue.map(alarm => {
+        console.log("checking alarm " + alarm.name + " with event " + data.event)
+        if (alarm.name == data.event) {
+          if (alarm.enabled) {
+            if (alarm.sound) {
+              alertAudio(alarm.name)
+            }
+            if (alarm.popup) {
+              handleMotion();
+            }
+            else {
+              var x = document.getElementById("snackbar");
+              if (data.event) {
+                if (data.event == "motion") {
+                  localStorage.setItem("event", "Motion");
+                  x.innerText = "Motion Detected on " + data.device_name
+                }
+                else if (data.event == "video-loss") {
+                  localStorage.setItem("event", "Video Loss");
+                  x.innerText = "Video Loss Detected on " + data.device_name
+                } else {
+                  localStorage.setItem("event", "VIDS event " + data.event.toUpperCase());
+                  x.innerText = "VIDS event " + data.event.toUpperCase() + " detected on " + data.device_name
+                }
+              }
+              x.className = "show";
+              // if (data.event) {
+              //   alertAudio(data.event)
+              // }
+              //   // After 3 seconds, remove the show class from DIV
+              setTimeout(function () {
+                x.className = x.className.replace("show", "");
+              }, 3000);
+            }
+          }
+        }
+      })
+
+      // if (!eventPopUp) {
+      //   if (!showMotion) {
+      //     // handleMotionClose();
+      //     handleMotion();
+      //     if (data.event) {
+      //       if (data.event == "accident") {
+      //         alertAudio(1)
+      //       }
+      //       else if (data.event == "stopped-vehicle") {
+      //         alertAudio(2)
+      //       }
+      //       else if (data.event == "video-loss") {
+      //         alertAudio(3)
+      //       }
+      //       else
+      //         alertAudio(0);
+      //     }
+      //   }
+      // } else {
+      //   var x = document.getElementById("snackbar");
+      //   if (data.event) {
+      //     if (data.event == "video-loss") {
+      //       localStorage.setItem("event", "Video Loss");
+      //       x.innerText = "Video Loss Detected on " + data.device_name
+      //     } else {
+      //       localStorage.setItem("event", "VIDS event " + data.event.toUpperCase());
+      //       x.innerText = "VIDS event " + data.event.toUpperCase() + " detected on " + data.device_name
+      //     }
+      //   }
+      //   else {
+      //     localStorage.setItem("event", "Motion");
+      //     x.innerText = "Motion Detected on " + data.device_name
+      //   }
+      //   // var y = document.createElement('video');
+
+      //   //   // y.className = "vid fb-100"
+      //   // const hls = new Hls(config)
+      //   // createHLS(hls,'http://192.168.0.15:8000/LiveStreams/Main-Gate/index.m3u8',motionVideoElement)
+      //   //   x.appendChild(y)
+      //   // motionVideoElement.play()
+      //   //   // Add the "show" class to DIV
+      //   x.className = "show";
+      //   if (data.event) {
+      //     if (data.event.length <= 10) {
+      //       alertAudio(1)
+      //     }
+      //     else {
+      //       alertAudio(2)
+      //     }
+      //   }
+      //   else
+      //     alertAudio(0);
+
+      //   //   // After 3 seconds, remove the show class from DIV
+      //   setTimeout(function () {
+      //     x.className = x.className.replace("show", "");
+      //     //     hls.detachMedia()
+      //     //     hls.destroy()
+      //     //     x.removeChild(y)
+      //   }, 3000);
+      //   // const dataJSON = JSON.stringify(data.data, null, 2);
+      // }
+    };
+
+    socket.onclose = function (event) {
+      console.error("WebSocket closed unexpectedly");
+      setConnect(!connect)
+
+    };
+    return () => {
+      socket.close();
+    };
+  }, [eventPopUp, connect]);
+
+  const config = {
+    // enableWorker: true,
+    // enableWorkerForMSE: true,
+    // stashInitialSize:'720KB',
+    isLive: true,
+    liveBufferLatencyChasing: true,
+    liveBufferLatencyChasingOnPaused: true,
+    // enableStashBuffer: false,
+    liveBufferLatencyMaxLatency: 5,//2.5, //0.7 // only value that controls stalls
+    liveBufferLatencyMinRemain: 0.01,//1.5, //0.3 //0.2
+    liveSync: true,
+    liveSyncMaxLatency: 0.1,//2.5, //0.5
+    liveSyncTargetLatency: 0,//1.5, //0.3
+
+    liveSyncPlaybackRate: 1.333,
+
+    // deferLoadAfterSourceOpen: false,
+    autoCleanupSourceBuffer: true,
+    autoCleanupMaxBackwardDuration: 7,
+    autoCleanupMinBackwardDuration: 6,
+  };
+
+  async function addVideo(event) {
+    console.log("event.target.value = " + event.target.innerText);
+    // cameraSet.add(event.target.innerText)
+    rotateList.current.push(event.target.innerText);
+    sessionStorage.setItem(
+      "hls-" + parseInt(videoCount),
+      ports.current[event.target.innerText] + event.target.innerText
+    );
+    sessionStorage.setItem(
+      "id-" + parseInt(videoCount),
+      "(" + idmap.current[event.target.innerText] + ")"
+    );
+
+    if (videoLoaded.current[videoCount]) {
+      // if (waitOrPlay.current[videoCount] == 'l' && (Date.now() - checkWaitOrPlay.current[videoCount]) <= 5000) {
+      //     console.log("returning from addVideo right now ")
+      //     return
+      // }
+      // removeVideo(videoCount)
+      document.getElementById("hls-" + parseInt(videoCount)).controls = false;
+      var url =
+        wsUrl + ports.current[event.target.innerText] + event.target.innerText;
+      try {
+        hlsArr.current[videoCount].hls.unload();
+        hlsArr.current[videoCount].hls.detachMediaElement();
+        hlsArr.current[videoCount].hls.destroy();
+      } catch (e) {
+        console.log(e);
+      }
+      videoRotateRef.current[
+        videoCount
+      ].style.transform = `rotate(${0}deg) scale(${1})`;
+      sessionStorage.setItem(videoCount + "-angle", 0);
+      sessionStorage.setItem(videoCount + "-scale", 1);
+
+      //   hlsArr.current[videoCount].hls = new Hls(config)
+      //   hlsArr.current[videoCount].hls.loadSource(url)
+      //   hlsArr.current[videoCount].hls.attachMedia(document.getElementById('hls-' + parseInt(videoCount)))
+      createHLS(
+        url,
+        document.getElementById("hls-" + parseInt(videoCount)),
+        videoCount
+      );
+      // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
+
+      document.getElementById("cen-" + parseInt(videoCount)).innerText =
+        event.target.innerText;
+      document.getElementById("id-" + parseInt(videoCount)).innerText =
+        "(" + idmap.current[event.target.innerText] + ")";
+      setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)));
+      return;
+    }
+    videoLoaded.current[videoCount] = true;
+    // videoLoaded.current[videoCount]=true;
+    // var hls = new Hls(config)
+    var video = document.getElementById("hls-" + parseInt(videoCount));
+    const center = document.getElementById("cen-" + parseInt(videoCount));
+    document.getElementById("id-" + parseInt(videoCount)).innerText = "(" + idmap.current[event.target.innerText] + ")";
+    center.innerText = event.target.innerText;
+    console.log(
+      "text = " +
+      document.getElementById("cen-" + parseInt(videoCount)).innerText
+    );
+
+    console.log("video id = " + "hls-" + parseInt(videoCount));
+    var url =
+      wsUrl + ports.current[event.target.innerText] + event.target.innerText;
+    await createHLS(url, video, videoCount);
+    setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)));
+  }
+  function sessionremove(videoC) {
+    // videoRotateRef.current[videoC].style.transform = `rotate(${0}deg) scale(${1})`
+    //     sessionStorage.setItem(videoC+'-angle',0)
+    //     sessionStorage.setItem(videoC+'-scale',1)
+    sessionStorage.removeItem("hls-" + parseInt(videoC));
+    return;
+  }
+
+  function stopRecording(i) {
+    media.current[i].stop();
+    // const blob = new Blob(recordedChunks.current[i], { type:'video/webm'})
+    // const formData = new FormData();
+    //     formData.append('video', blob, 'recording.webm');
+    // recordedChunks.current[i] = []
+    //   // const url = URL.createObjectURL(blob)
+    //   axios.post(api_node+'uploadClip',formData,{
+    //     headers: {
+    //       'Content-Type':'multipart/form-data'
+    //     }
+    //   }).then(res=>{
+    //     console.log(res)
+    //   }).catch(err=>{console.log(err)})
+    setStartStopRecording((prev) => {
+      let temp = [...prev];
+      temp[i] = !temp[i];
+      return temp;
+    });
+  }
+
+  function startRecording(i) {
+    let time = new Date();
+    time = time
+      .toISOString()
+      .replaceAll("/", "")
+      .replaceAll("T", "")
+      .replaceAll(",", "")
+      .replaceAll(" ", "")
+      .replaceAll(":", "");
+    time = time.substring(0, 16).replaceAll("-", "");
+    if (!videoLoaded.current[i]) return;
+    const video = document.getElementById("hls-" + parseInt(i));
+    const stream = video.captureStream();
+    recordedChunks.current[i] = [];
+    const options = { mimeType: "video/webm;codecs=h264" };
+    const mediaRecorder = new MediaRecorder(stream, options);
+    media.current[i] = mediaRecorder;
+    mediaRecorder.ondataavailable = handleDataAvailable;
+    mediaRecorder.start();
+    setStartStopRecording((prev) => {
+      let temp = [...prev];
+      temp[i] = !temp[i];
+      return temp;
+    });
+
+    function handleDataAvailable(e) {
+      if (e.data.size > 0) {
+        recordedChunks.current[i].push(e.data);
+        download();
+      }
+    }
+
+    function download() {
+      const blob = new Blob(recordedChunks.current[i], { type: "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const formData = new FormData();
+      formData.append("name", document.getElementById("cen-" + i).innerText);
+      formData.append("time", time);
+      formData.append("video", blob, "recording.webm");
+
+      // formData.append('name', document.getElementById('cen'+i).innerText)
+      axios
+        .post(api_node + "uploadClip", formData, {
+          headers: {
+            "Content-Type": "multipart/form-data",
+          },
+        })
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((err) => {
+          console.log(err);
+        });
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "video.webm";
+      a.click();
+      window.URL.revokeObjectURL(url);
+    }
+  }
+
+  async function reloadVideo(i) {
+    if (videoLoaded.current[i]) {
+      // if (waitOrPlay.current[i] == 'l' && (Date.now() - checkWaitOrPlay.current[i]) <= 5000) {
+      //     console.log("returning right now ")
+      //     return
+      // }
+      // const center = document.getElementById('cen-' + parseInt(i))
+      // const innertext = center.innerText
+      const url = hlsArr.current[i].url;
+      const video = hlsArr.current[i].video;
+      // removeVideo(i)
+      try {
+        // hlsArr.current[i].hls.unload()
+        // hlsArr.current[i].hls.load()
+        // hlsArr.current[i].hls.play().catch(err=>{
+        //     console.log(err)
+        //     hlsArr.current[i].hls.pause()
+        //     hlsArr.current[i].hls.currentTime = 0
+        //     // hlsArr.current[i].hls.play()
+        //     // reloadVideo(i)
+        //     setTimeout(() => {
+        //         reloadVideo(i)
+        //     }, 250);
+        // })
+
+        // if(waitOrPlay.current[i]=='l'){
+        hlsArr.current[i].hls.detachMediaElement();
+        hlsArr.current[i].hls.unload();
+        hlsArr.current[i].hls.destroy();
+        await createHLS(url, video, i);
+
+        // }
+        // else{
+        //     hlsArr.current[i].hls.unload()
+        //     hlsArr.current[i].hls.load()
+        //     hlsArr.current[i].hls.play().catch(err=>{
+        //         console.log(err)
+        //         setTimeout(() => {
+        //             reloadVideo(i)
+        //         }, 250);
+        //     })
+
+        // }
+
+        // hlsArr.current[i].hls.attachMediaElement(video)
+      } catch (e) {
+        console.log(e);
+      }
+      // document.getElementById('cen-' + parseInt(i)).innerText = innertext
+    }
+  }
+
+  function removeVideo(videoC) {
+    if (videoLoaded.current[videoC]) {
+      try {
+        // if (waitOrPlay.current[videoC] == 'l' && (Date.now() - checkWaitOrPlay.current[videoC]) <= 5000) {
+        //     console.log("returning from interval right now ")
+        //     return
+        // }
+        document.getElementById("hls-" + parseInt(videoC)).controls = false;
+        const center = document.getElementById("cen-" + parseInt(videoC));
+        // cameraSet.delete(center.innerText)
+        document.getElementById("id-" + parseInt(videoC)).innerText = ""
+
+        center.innerText = "";
+        videoRotateRef.current[
+          videoC
+        ].style.transform = `rotate(${0}deg) scale(${1})`;
+        sessionStorage.setItem(videoC + "-angle", 0);
+        sessionStorage.setItem(videoC + "-scale", 1);
+
+        // console.log(hlsArr.current[videoC].hls)
+        // hlsArr.current[videoC].hls.pause();
+        hlsArr.current[videoC].hls.detachMediaElement();
+        hlsArr.current[videoC].hls.unload();
+
+        hlsArr.current[videoC].hls.destroy();
+
+        console.log("url = " + hlsArr.current[videoC].url);
+        console.log("index = " + videoC);
+        videoLoaded.current[videoC] = false;
+        setVideoCount(videoC % 6);
+        // setHlsArr((hlsArr) => {
+        //   let tempArr = hlsArr;
+        //   tempArr[videoC] = {}
+        //   return tempArr;
+        // })
+        hlsArr.current[videoC] = {};
+        sessionremove(videoC);
+        return;
+      } catch (e) {
+        console.log(e);
+      }
+    }
+    if (checkingInterval.current[videoC]) {
+      clearInterval(checkingInterval.current[videoC]);
+    }
+  }
+
+  function dragStartHandle(ev) {
+    // ev.preventDefault()
+    const dd = ev.target.getElementsByTagName("span");
+    flagForVideoDrag = false;
+    flagForGroupDrag = false;
+    ev.dataTransfer.setData("text", dd[0].innerText);
+  }
+
+  function dragOverHandler(ev) {
+    ev.preventDefault();
+  }
+
+  function dragStartHandleGroup(ev) {
+    const dd = ev.target.innerText;
+    flagForGroupDrag = true;
+    flagForVideoDrag = false;
+    ev.dataTransfer.setData("text", dd);
+  }
+
+  function dragStartHandleVideo(ev) {
+    const dd = ev.target.id;
+    flagForGroupDrag = false;
+    flagForVideoDrag = true;
+    ev.dataTransfer.setData("text", dd);
+  }
+
+  async function dropHandler(ev) {
+    const performDrop = async () => {
+      if (flagForVideoDrag == false && flagForGroupDrag == false) {
+        const cameraName = ev.dataTransfer.getData("text");
+        console.log("text = " + cameraName);
+        logActivity("Livestream played for camera " + cameraName);
+        const id = ev.target.id;
+        rotateList.current.push(cameraName);
+        setVideoCount(parseInt(id[4]));
+        // videoCount = parseInt(id[4])
+        let vidc;
+        if (id.length === 5) vidc = parseInt(id[4]);
+        else if (id.length === 6) vidc = id[4] + id[5];
+        else if (id.length === 7) vidc = id[4] + id[5] + id[6];
+        else return;
+        sessionStorage.setItem(
+          "hls-" + parseInt(vidc),
+          ports.current[cameraName] + cameraName
+        );
+        sessionStorage.setItem(
+          "id-" + parseInt(vidc),
+          "(" + idmap.current[cameraName] + ")"
+        );
+        if (videoLoaded.current[vidc]) {
+          // if (waitOrPlay.current[vidc] == 'l' && (Date.now() - checkWaitOrPlay.current[vidc]) <= 5000) {
+          //     console.log("returning from interval right now ")
+          //     return
+          // }
+          document.getElementById("hls-" + parseInt(vidc)).control = false;
+          // removeVideo(videoCount)
+          var url = wsUrl + ports.current[cameraName] + cameraName;
+          try {
+            videoRotateRef.current[
+              vidc
+            ].style.transform = `rotate(${0}deg) scale(${1})`;
+            sessionStorage.setItem(vidc + "-angle", 0);
+            sessionStorage.setItem(vidc + "-scale", 1);
+            hlsArr.current[vidc].hls.detachMediaElement();
+            hlsArr.current[vidc].hls.destroy();
+            // hlsArr.current[vidc].hls = new Hls(config)
+            // hlsArr.current[vidc].hls.loadSource(url)
+            await createHLS(
+              url,
+              document.getElementById("hls-" + parseInt(vidc)),
+              vidc
+            );
+          } catch (e) {
+            console.log(e);
+          }
+          // hlsArr.current[vidc].hls.attachMedia(document.getElementById('hls-' + parseInt(vidc)))
+          document.getElementById("cen-" + parseInt(vidc)).innerText = cameraName;
+          document.getElementById("id-" + parseInt(vidc)).innerText = "(" + idmap.current[cameraName] + ")";
+          setVideoCount((vidc + 1) % ((grid + 1) * (grid + 1)));
+          return;
+        }
+        videoLoaded.current[vidc] = true;
+        // videoLoaded.current[videoCount]=true;
+        //   var hls = new Hls(config)
+        var video = document.getElementById("hls-" + parseInt(vidc));
+        const center = document.getElementById("cen-" + parseInt(vidc));
+        document.getElementById("id-" + parseInt(vidc)).innerText = "(" + idmap.current[cameraName] + ")"
+        center.innerText = cameraName;
+        console.log(
+          "text = " + document.getElementById("cen-" + parseInt(vidc)).innerText
+        );
+
+        console.log("video id = " + "hls-" + parseInt(vidc));
+        var url = wsUrl + ports.current[cameraName] + cameraName;
+        await createHLS(url, video, vidc);
+        setVideoCount((vidc + 1) % ((grid + 1) * (grid + 1)));
+      } else if (flagForVideoDrag == true) {
+        const video1Id = ev.dataTransfer.getData("text");
+        const video2Id = ev.target.id;
+        let vidcount1, vidcount2;
+
+        if (video1Id.length === 5) vidcount1 = video1Id[4];
+        else if (video1Id.length === 6) vidcount1 = video1Id[4] + video1Id[5];
+        else if (video1Id.length === 7)
+          vidcount1 = video1Id[4] + video1Id[5] + video1Id[6];
+
+        if (video2Id.length === 5) vidcount2 = video2Id[4];
+        else if (video2Id.length === 6) vidcount2 = video2Id[4] + video2Id[5];
+        else if (video2Id.length === 7)
+          vidcount2 = video2Id[4] + video2Id[5] + video2Id[6];
+
+        console.log("vid 1  = " + vidcount1);
+        console.log("vid 2  = " + vidcount2);
+
+        const cameraName1 = document.getElementById("cen-" + vidcount1).innerText;
+        const cameraName2 = document.getElementById("cen-" + vidcount2).innerText;
+        console.log("camera1 " + cameraName1);
+        console.log("camera2 " + cameraName2);
+        const angle1 = sessionStorage.getItem(parseInt(vidcount1) + "-angle")
+          ? sessionStorage.getItem(parseInt(vidcount1) + "-angle")
+          : 0;
+        const scale1 = sessionStorage.getItem(parseInt(vidcount1) + "-scale")
+          ? sessionStorage.getItem(parseInt(vidcount1) + "-scale")
+          : 1;
+        const angle2 = sessionStorage.getItem(parseInt(vidcount2) + "-angle")
+          ? sessionStorage.getItem(parseInt(vidcount2) + "-angle")
+          : 0;
+        const scale2 = sessionStorage.getItem(parseInt(vidcount2) + "-scale")
+          ? sessionStorage.getItem(parseInt(vidcount2) + "-scale")
+          : 1;
+
+        sessionStorage.setItem(
+          "hls-" + parseInt(vidcount2),
+          ports.current[cameraName1] + cameraName1
+        );
+        sessionStorage.setItem(
+          "id-" + parseInt(vidcount2),
+          "(" + idmap.current[cameraName1] + ")"
+        );
+        sessionStorage.setItem(
+          "hls-" + parseInt(vidcount1),
+          ports.current[cameraName2] + cameraName2
+        );
+        sessionStorage.setItem(
+          "id-" + parseInt(vidcount1),
+          "(" + idmap.current[cameraName2] + ")"
+        );
+        sessionStorage.setItem(vidcount1 + "-angle", angle2);
+        sessionStorage.setItem(vidcount1 + "-scale", scale2);
+        sessionStorage.setItem(vidcount2 + "-angle", angle1);
+        sessionStorage.setItem(vidcount2 + "-scale", scale1);
+        console.log(angle1 + " " + scale1 + " " + angle2 + " " + scale2);
+
+        videoRotateRef.current[
+          parseInt(vidcount1)
+        ].style.transform = `rotate(${angle2}deg) scale(${scale2})`;
+        videoRotateRef.current[
+          parseInt(vidcount2)
+        ].style.transform = `rotate(${angle1}deg) scale(${scale1})`;
+
+        if (videoLoaded.current[vidcount1] && videoLoaded.current[vidcount2]) {
+          // if (waitOrPlay.current[vidcount1] == 'l' && (Date.now() - checkWaitOrPlay.current[vidcount1]) <= 5000) {
+          //     console.log("returning from interval right now ")
+          //     return
+          // }
+          // if (waitOrPlay.current[vidcount2] == 'l' && (Date.now() - checkWaitOrPlay.current[vidcount2]) <= 5000) {
+          //     console.log("returning from interval right now ")
+          //     return
+          // }
+          document.getElementById("hls-" + parseInt(vidcount1)).controls = false;
+          let url = wsUrl + ports.current[cameraName2] + cameraName2;
+          try {
+            hlsArr.current[vidcount1].hls.detachMediaElement();
+            hlsArr.current[vidcount1].hls.destroy();
+          } catch (e) {
+            console.log(e);
+          }
+          // hlsArr.current[vidcount1].hls = new Hls(config)
+          // hlsArr.current[vidcount1].hls.loadSource(url)
+          createHLS(
+            url,
+            document.getElementById("hls-" + parseInt(vidcount1)),
+            vidcount1
+          );
+          // hlsArr.current[vidcount1].hls.attachMedia(document.getElementById('hls-' + parseInt(vidcount1)))
+          document.getElementById("cen-" + parseInt(vidcount1)).innerText =
+            cameraName2;
+          document.getElementById("id-" + parseInt(vidcount1)).innerText =
+            "(" + idmap.current[cameraName2] + ")";
+
+          document.getElementById("hls-" + parseInt(vidcount2)).controls = false;
+          url = wsUrl + ports.current[cameraName1] + cameraName1;
+          try {
+            hlsArr.current[vidcount2].hls.detachMediaElement();
+            hlsArr.current[vidcount2].hls.destroy();
+          } catch (e) {
+            console.log(e);
+          }
+          // hlsArr.current[vidcount2].hls = new Hls(config).
+          // hlsArr.current[vidcount2].hls.loadSource(url)
+          createHLS(
+            url,
+            document.getElementById("hls-" + parseInt(vidcount2)),
+            vidcount2
+          );
+          // hlsArr.current[vidcount2].hls.attachMedia(document.getElementById('hls-' + parseInt(vidcount2)))
+          document.getElementById("cen-" + parseInt(vidcount2)).innerText =
+            cameraName1;
+          document.getElementById("id-" + parseInt(vidcount2)).innerText =
+            "(" + idmap.current[cameraName1] + ")";
+          setVideoCount(vidcount2 % ((grid + 1) * (grid + 1)));
+        } else if (
+          videoLoaded.current[vidcount1] &&
+          !videoLoaded.current[vidcount2]
+        ) {
+          document.getElementById("hls-" + parseInt(vidcount1)).controls = false;
+          document.getElementById("hls-" + parseInt(vidcount2)).controls = false;
+          try {
+            hlsArr.current[vidcount1].hls.detachMediaElement();
+            hlsArr.current[vidcount1].hls.destroy();
+          } catch (e) {
+            console.log(e);
+          }
+          videoLoaded.current[vidcount1] = false;
+          videoLoaded.current[vidcount2] = true;
+          // var hls = new Hls(config)
+          var video = document.getElementById("hls-" + parseInt(vidcount2));
+          const center = document.getElementById("cen-" + parseInt(vidcount2));
+          document.getElementById("id-" + parseInt(vidcount2)).innerText = "(" + idmap.current[cameraName1] + ")"
+          document.getElementById("cen-" + parseInt(vidcount1)).innerText = "";
+          document.getElementById("id-" + parseInt(vidcount1)).innerText = "";
+          center.innerText = cameraName1;
+          // console.log("text = " + document.getElementById('cen-' + parseInt(vidc)).innerText)
+          // console.log("video id = " + 'hls-' + parseInt(vidc))
+          var url = wsUrl + ports.current[cameraName1] + cameraName1;
+          await createHLS(url, video, vidcount2);
+          setVideoCount(vidcount1 % ((grid + 1) * (grid + 1)));
+        } else {
+          return;
+        }
+      } else if (flagForGroupDrag == true) {
+        let maxElement = 0;
+        const id = ev.target.id;
+        // setVideoCount(parseInt(id[4]))
+        // videoCount = parseInt(id[4])
+        let count;
+        let temprotateList = [];
+        if (id.length === 5) count = parseInt(id[4]);
+        else if (id.length === 6) count = parseInt(id[4] + id[5]);
+        else if (id.length === 7) count = parseInt(id[4] + id[5] + id[6]);
+        const groupName = ev.dataTransfer.getData("text");
+        logActivity("Livestream played for group " + groupName);
+        for (let group of groups) {
+          let arr;
+          if (
+            group.group_name == groupName ||
+            group.all_cameras_group == groupName
+          ) {
+            if (group.group_name == groupName) arr = group.camera_groups;
+            else if (group.all_cameras_group == groupName)
+              arr = group.all_cameras;
+            for (let device of arr) {
+              try {
+
+                console.log(device.device_name);
+                temprotateList.push(device.device_name);
+                sessionStorage.setItem(
+                  "hls-" + parseInt(count),
+                  ports.current[device.device_name] + device.device_name
+                );
+                sessionStorage.setItem(
+                  "id-" + parseInt(count),
+                  "(" + idmap.current[device.device_name] + ")"
+                );
+                // cameraSet.add(event.target.innerText)
+
+                if (videoLoaded.current[count]) {
+                  // if (waitOrPlay.current[count] == 'l' && (Date.now() - checkWaitOrPlay.current[count]) <= 5000) {
+                  //     console.log("returning from interval right now ")
+                  //     return
+                  // }
+                  console.log("inside" + parseInt(count));
+                  if (videoRotateRef.current[
+                    count
+                  ])
+                    videoRotateRef.current[
+                      count
+                    ].style.transform = `rotate(${0}deg) scale(${1})`;
+                  sessionStorage.setItem(count + "-angle", 0);
+                  sessionStorage.setItem(count + "-scale", 1);
+
+                  // removeVideo(videoCount)
+                  if (document.getElementById(
+                    "hls-" + parseInt(count)
+                  ))
+                    document.getElementById(
+                      "hls-" + parseInt(count)
+                    ).controls = false;
+                  const url =
+                    wsUrl + ports.current[device.device_name] + device.device_name;
+                  try {
+                    hlsArr.current[count].hls.detachMediaElement();
+                    hlsArr.current[count].hls.destroy();
+                  } catch (e) {
+                    console.log(e);
+                  }
+                  //   hlsArr.current[count].hls = new Hls(config)
+                  //   hlsArr.current[count].hls.loadSource(url)
+                  await createHLS(
+                    url,
+                    document.getElementById("hls-" + parseInt(count)),
+                    count
+                  );
+                  //   hlsArr.current[count].hls.attachMedia(document.getElementById('hls-' + parseInt(count)))
+                  // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
+
+                  document.getElementById("cen-" + parseInt(count)).innerText =
+                    device.device_name;
+                  document.getElementById("id-" + parseInt(count)).innerText =
+                    "(" + idmap.current[device.device_name] + ")";
+                  // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
+                  // count = ((count + 1) % ((grid + 1) * (grid + 1)))
+
+                  // if (grid == 5) {
+                  //   count = ((count + 1) % ((grid + 1) * (grid + 1)))
+                  // }
+                  // else
+                  // count = count + 1
+                  // if (count == (grid + 1) * (grid + 1)) setGrid(grid => grid + 1)
+
+                  count = (count + 1) % 225;
+                  // if (count >= (grid + 1) * (grid + 1)) setGrid(grid => grid + 1)
+
+                  console.log(hlsArr);
+
+                  continue;
+                }
+                videoLoaded.current[count] = true;
+                // videoLoaded.current[videoCount]=true;
+                // const hls = new Hls(config)
+                console.log("count is=" + count);
+                const video = document.getElementById("hls-" + parseInt(count));
+                const center = document.getElementById("cen-" + parseInt(count));
+                document.getElementById("id-" + parseInt(count)).innerText = "(" + idmap.current[device.device_name] + ")"
+                center.innerText = device.device_name;
+                console.log(
+                  "text = " +
+                  document.getElementById("cen-" + parseInt(count)).innerText
+                );
+
+                console.log("video id = " + "hls-" + parseInt(count));
+                const url =
+                  wsUrl + ports.current[device.device_name] + device.device_name;
+                await createHLS(url, video, count);
+                // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
+
+                // if (grid == 5) {
+                //   count = ((count + 1) % ((grid + 1) * (grid + 1)))
+                // }
+                // else if (count == (grid + 1) * (grid + 1)) setGrid(grid => grid + 1)
+                // count = count + 1
+                maxElement = Math.max(maxElement, count);
+                count = (count + 1) % 225;
+                // if (count >= (grid + 1) * (grid + 1)) setGrid(grid => grid + 1)
+
+                console.log(hlsArr);
+              } catch (e) {
+                console.log(e)
+              }
+              // count = ((count + 1) % ((grid + 1) * (grid + 1)))
+            }
+          }
+        }
+
+        for (let item of temprotateList) rotateList.current.push(item);
+
+        // if (maxElement > 99) setGrid(Math.max(grid, 14))
+
+        if (maxElement > 80) setGrid(Math.max(grid, 9));
+        else if (maxElement > 63) setGrid(Math.max(grid, 8));
+        else if (maxElement > 48) setGrid(Math.max(grid, 7));
+        else if (maxElement > 35) setGrid(Math.max(grid, 6));
+        else if (maxElement > 24) setGrid(Math.max(grid, 5));
+        else if (maxElement > 15) setGrid(Math.max(grid, 4));
+        else if (maxElement > 8) setGrid(Math.max(grid, 3));
+        else if (maxElement > 3) setGrid(Math.max(grid, 2));
+        else if (maxElement > 0) setGrid(Math.max(grid, 1));
+        // if ((grid + 1) * (grid + 1) <= count) setGrid(grid => grid + 1)
+
+        setVideoCount(count);
+      }
+    };
+
+    // request permission to view livestream if needed, then perform
+    ensurePermission('camera', 'view', performDrop);
+  }
+
+  async function rotateCameras() {
+    // let storeHLS = []
+    const gridValue = layout ? 12 : (layout1 ? 21 : (layout2 ? 14 : (grid + 1) * (grid + 1)));
+    let index = videoCount;
+    console.log("index of first rotate is  " + index);
+    index = (index + 1) % gridValue;
+
+    // console.log("x-fired" + index)
+    // const setToUse = new Set()
+    // for (let i = 0; i < 36; i++) {
+    //   if (sessionStorage.getItem('hls-' + i)) {
+    //     setToUse.add(sessionStorage.getItem('hls-' + i))
+    //   }
+    // }
+    let rotating = [...rotateList.current];
+    if (rotateList.current.length == 0) rotating = [...cameraList.current];
+    let count = 0;
+    let stop = i; // If i loops back to value of stop then break the loop
+    const length = rotating.length;
+    while (count < gridValue) {
+      //This will turn into an infinite loop if..
+      if (
+        document.fullscreenElement ===
+        document.getElementById("hls-" + parseInt(count))
+      ) {
+        console.log("inside fullscreen ahahahaha");
+        count = (count + 1) % ((grid + 1) * (grid + 1));
+        count++;
+        continue;
+      }
+      sessionStorage.setItem(
+        "hls-" + parseInt(count),
+        ports.current[rotating[i]] + rotating[i]
+      );
+      sessionStorage.setItem(
+        "id-" + parseInt(count),
+        "(" + idmap.current[rotating[i]] + ")"
+      );
+      console.log("x-entered " + rotating[i]);
+      // cameraSet.add(event.target.innerText)
+      document.getElementById("hls-" + parseInt(count)).controls = false;
+
+      if (videoLoaded.current[count]) {
+        videoRotateRef.current[
+          count
+        ].style.transform = `rotate(${0}deg) scale(${1})`;
+        sessionStorage.setItem(count + "-angle", 0);
+        sessionStorage.setItem(count + "-scale", 1);
+        // if (waitOrPlay.current[count] == 'l' && (Date.now() - checkWaitOrPlay.current[count]) <= 5000) {
+        //     console.log("returning from interval right now ")
+        //     return
+        // }
+        // removeVideo(videoCount)
+        const url = wsUrl + ports.current[rotating[i]] + rotating[i];
+        console.log("index of rotate is  " + count);
+        try {
+          hlsArr.current[count].hls.unload();
+          hlsArr.current[count].hls.detachMediaElement();
+          hlsArr.current[count].hls.destroy();
+        } catch (e) {
+          console.log(e);
+        }
+        // hlsArr.current[index].hls = new Hls(config)
+        // hlsArr.current[index].hls.loadSource(url)
+        await createHLS(
+          url,
+          document.getElementById("hls-" + parseInt(count)),
+          count
+        );
+        // hlsArr.current[index].hls.attachMedia(document.getElementById('hls-' + parseInt(index)))
+        // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
+        document.getElementById("cen-" + parseInt(count)).innerText =
+          rotating[i];
+        document.getElementById("id-" + parseInt(count)).innerText =
+          "(" + idmap.current[rotating[i]] + ")";
+        i = (i + 1) % length;
+        if (i == stop) return;
+        // index = (index + 1) % ((grid+1)*(grid+1))
+        // count = (count + 1) % ((grid + 1) * (grid + 1))
+      } else {
+        console.log("inside else ahahahaha");
+
+        videoLoaded.current[count] = true;
+        sessionStorage.setItem(
+          "hls-" + parseInt(count),
+          ports.current[rotating] + rotating[i]
+        );
+        sessionStorage.setItem(
+          "id-" + parseInt(count),
+          "(" + idmap.current[rotating] + ")"
+        );
+
+        // videoLoaded.current[videoCount]=true;
+        // const hls = new Hls(config)
+        const video = document.getElementById("hls-" + parseInt(count));
+        const center = document.getElementById("cen-" + parseInt(count));
+        document.getElementById("id-" + parseInt(count)).innerText = "(" + idmap.current[rotating[i]] + ")"
+        center.innerText = rotating[i];
+        // console.log("text = " + document.getElementById('cen-' + parseInt(videoCount)).innerText)
+
+        // console.log("video id = " + 'hls-' + parseInt(index))
+        const url = wsUrl + ports.current[rotating[i]] + rotating[i];
+        await createHLS(url, video, count);
+        i = (i + 1) % length;
+        if (i == stop) return;
+        // index = (index + 1) % ((grid+1)*(grid+1))
+        // count = (count + 1) % ((grid + 1) * (grid + 1))
+      }
+      count++;
+    }
+    // setToUse.clear()
+
+    // setCameraSet(()=>new Set)
+    setVideoCount(index);
+
+    // setCameraSet((prev)=>new Set(prev).add(item))
+  }
+
+  function reloadAll() {
+    // if (lastReload && Date.now() - lastReload.current <= 5000) {
+    //     return
+    // }
+    // lastReload.current = Date.now()
+    for (let i = 0; i < (grid + 1) * (grid + 1); i++) {
+      reloadVideo(i);
+    }
+  }
+
+  function removeAll() {
+    rotateList.current = [];
+    for (let i = 0; i < 225; i++) {
+      removeVideo(i);
+    }
+  }
+
+  async function playGroup(group) {
+    let maxElement = 0;
+    let count = videoCount;
+    let arr;
+    if (group.all_cameras) arr = group.all_cameras;
+    else arr = group.camera_groups;
+    let temprotateList = [];
+
+    for (let device of arr) {
+      temprotateList.push(device.device_name);
+      console.log("start-" + count);
+      // console.log(device.device_name)
+      sessionStorage.setItem(
+        "hls-" + parseInt(count),
+        ports.current[device.device_name] + device.device_name
+      );
+      sessionStorage.setItem(
+        "id-" + parseInt(count),
+        "(" + idmap.current[device.device_name] + ")"
+      );
+      // cameraSet.add(event.target.innerText)
+      document.getElementById("hls-" + parseInt(count)).controls = false;
+      if (videoLoaded.current[count]) {
+        videoRotateRef.current[
+          count
+        ].style.transform = `rotate(${0}deg) scale(${1})`;
+        sessionStorage.setItem(count + "-angle", 0);
+        sessionStorage.setItem(count + "-scale", 1);
+        // if (waitOrPlay.current[count] == 'l' && (Date.now() - checkWaitOrPlay.current[count]) <= 5000) {
+        //     console.log("returning from interval right now ")
+        //     return
+        // }
+        console.log("entered-" + count);
+        // removeVideo(videoCount)
+        const url =
+          wsUrl + ports.current[device.device_name] + device.device_name;
+        console.log("livestream is " + url);
+        try {
+          hlsArr.current[count].hls.detachMediaElement();
+          hlsArr.current[count].hls.destroy();
+        } catch (e) {
+          console.log(e);
+        }
+        // hlsArr.current[count].hls = new Hls(config)
+        // hlsArr.current[count].hls.loadSource(url)
+        await createHLS(
+          url,
+          document.getElementById("hls-" + parseInt(count)),
+          count
+        );
+        // hlsArr.current[count].hls.attachMedia(document.getElementById('hls-' + parseInt(count)))
+        // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
+
+        document.getElementById("cen-" + parseInt(count)).innerText =
+          device.device_name;
+        document.getElementById("id-" + parseInt(count)).innerText =
+          "(" + idmap.current[device.device_name] + ")";
+        // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
+        count = (count + 1) % 225;
+      } else {
+        videoLoaded.current[count] = true;
+        // videoLoaded.current[videoCount]=true;
+        // const hls = new Hls(config)
+        const video = document.getElementById("hls-" + parseInt(count));
+        const center = document.getElementById("cen-" + parseInt(count));
+        center.innerText = device.device_name;
+        document.getElementById("id-" + parseInt(count)).innerText = "(" + idmap.current[device.device_name] + ")";
+        // console.log("text = " + document.getElementById('cen-' + parseInt(count)).innerText)
+
+        // console.log("video id = " + 'hls-' + parseInt(count))
+        const url =
+          wsUrl + ports.current[device.device_name] + device.device_name;
+        await createHLS(url, video, count);
+        console.log("else-" + count);
+        // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
+
+        maxElement = Math.max(maxElement, count);
+        count = (count + 1) % 252;
+
+        // if (count == (grid + 1) * (grid + 1) && grid!=5){
+
+        //   // setGrid(grid => grid + 1)
+        //   count = parseInt(count + 1)
+        // }
+        // else if (grid == 5) {
+        //   count = parseInt((count + 1) % ((grid + 1) * (grid + 1)))
+        // }
+        // else
+        //   count = parseInt(count + 1)
+
+        // count = ((count + 1) % ((grid + 1) * (grid + 1)))
+      }
+    }
+    for (let item of temprotateList) rotateList.current.push(item);
+    // if (maxElement > 99) setGrid(Math.max(grid, 14))
+
+    if (maxElement > 80) setGrid(Math.max(grid, 9));
+    else if (maxElement > 63) setGrid(Math.max(grid, 8));
+    else if (maxElement > 48) setGrid(Math.max(grid, 7));
+    else if (maxElement > 35) setGrid(Math.max(grid, 6));
+    else if (maxElement > 24) setGrid(Math.max(grid, 5));
+    else if (maxElement > 15) setGrid(Math.max(grid, 4));
+    else if (maxElement > 8) setGrid(Math.max(grid, 3));
+    else if (maxElement > 3) setGrid(Math.max(grid, 2));
+    else if (maxElement > 0) setGrid(Math.max(grid, 1));
+    setVideoCount(count);
+  }
+
+  let canvas = document.createElement("canvas");
+  canvas.width = 1920;
+  canvas.height = 1080;
+  let ctx = canvas.getContext("2d");
+
+  function snapshot(e) {
+    let id = e;
+    let video = document.getElementById("hls-" + id);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    let camera = document.getElementById("cen-" + id).innerText;
+    let time = new Date();
+    time = time
+      .toISOString()
+      .replaceAll("/", "")
+      .replaceAll("T", "")
+      .replaceAll(",", "")
+      .replaceAll(" ", "")
+      .replaceAll(":", "");
+    time = time.substring(0, 16).replaceAll("-", "");
+    // time = time.toLocaleString().replaceAll("/", '').replaceAll('T', '').replaceAll(',', '').replaceAll(' ', '').replaceAll(':', '')
+    //convert to desired file format
+
+    let dataURI;
+    canvas.toBlob((blob) => {
+      dataURI = blob;
+      dataUrl.current = [dataURI, camera, time, canvas.toDataURL()];
+      handleSnapModal();
+    });
+
+    // setDataUrl([dataURI, camera, time])
+  }
+
+  let mouse = "";
+
+  function ptzUp() {
+    // mouse = "click"
+    // let data = {
+    //     'date':Date.now()
+    // }
+    // console.log(subtract - Date.now())
+    // console.log("surrentcam: "+currentCam.current)
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "up/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
+        })
+        .catch((e) => console.log(e));
+  }
+  function ptzUpLeft() {
+    // mouse = "click"
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "ul/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
+        })
+        .catch((e) => console.log(e));
+  }
+  function ptzUpRight() {
+    mouse = "click";
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "ur/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
+        })
+        .catch((e) => console.log(e));
+  }
+  function ptzLeft() {
+    // mouse = "click"
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "lt/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
+        })
+        .catch((e) => console.log(e));
+  }
+  function ptzRight() {
+    // mouse = "click"
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "rt/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
+        })
+        .catch((e) => console.log(e));
+  }
+  function ptzDownLeft() {
+    // mouse = "click"
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "dl/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
+        })
+        .catch((e) => console.log(e));
+  }
+  function ptzDownRight() {
+    // mouse = "click"
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "dr/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
+        })
+        .catch((e) => console.log(e));
+  }
+  function ptzDown() {
+    // mouse = "click"
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "dn/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function ptzZoomIn() {
+    // mouse = "click"
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "zi/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
+        })
+        .catch((e) => console.log(e));
+  }
+  function ptzZoomOut() {
+    // mouse = "click"
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "zo/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  let downTime;
+  let mousedown = false;
+  function continuePtzUpLeft() {
+    mousedown = true;
+    downTime = Date.now();
+
+    setTimeout(() => {
+      if (!mousedown) {
+        ptzUpLeft();
+        //send axios request to ptz move
+      }
+      else {
+        //send axios request to contninue move
+        if (ptzCamerasList.current[currentCam.current])
+          axios
+            .get(
+              api_node +
+              "contUl/" +
+              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][1] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][2]
+            )
+            .then((res) => {
+              console.log(res);
+            })
+            .catch((e) => console.log(e));
+      }
+      console.log("waiting")
+    }, 250);
+  }
+
+
+  function continuePtzUp() {
+    mousedown = true;
+    downTime = Date.now();
+
+    setTimeout(() => {
+      if (!mousedown) {
+        ptzUp();
+      }
+      else {
+        if (ptzCamerasList.current[currentCam.current])
+          axios
+            .get(
+              api_node +
+              "contUp/" +
+              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][1] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][2]
+            )
+            .then((res) => {
+              console.log(res);
+            })
+            .catch((e) => console.log(e));
+      }
+    }, 250);
+
+    // console.log(Date.now())
+    // subtract = Date.now()
+
+  }
+
+  function continuePtzUpRight() {
+    mousedown = true;
+
+    downTime = Date.now();
+
+    setTimeout(() => {
+      if (!mousedown) {
+        ptzUpRight();
+      }
+      else {
+        if (ptzCamerasList.current[currentCam.current])
+          axios
+            .get(
+              api_node +
+              "contUr/" +
+              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][1] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][2]
+            )
+            .then((res) => {
+              console.log(res);
+            })
+            .catch((e) => console.log(e));
+      }
+    }, 250);
+
+  }
+  function continuePtzLeft() {
+    mousedown = true;
+
+    downTime = Date.now();
+
+    setTimeout(() => {
+      if (!mousedown) {
+        ptzLeft();
+      }
+      else {
+
+        if (ptzCamerasList.current[currentCam.current])
+          axios
+            .get(
+              api_node +
+              "contLt/" +
+              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][1] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][2]
+            )
+            .then((res) => {
+              console.log(res);
+            })
+            .catch((e) => console.log(e));
+      }
+    }, 250);
+
+  }
+  function continuePtzRight() {
+    mousedown = true;
+
+    downTime = Date.now();
+
+    setTimeout(() => {
+      if (!mousedown) {
+        ptzRight();
+      }
+      else {
+        if (ptzCamerasList.current[currentCam.current])
+          axios
+            .get(
+              api_node +
+              "contRt/" +
+              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][1] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][2]
+            )
+            .then((res) => {
+              console.log(res);
+            })
+            .catch((e) => console.log(e));
+      }
+    }, 250);
+
+  }
+  function continuePtzDownLeft() {
+    mousedown = true;
+
+    downTime = Date.now();
+
+    setTimeout(() => {
+      if (!mousedown) {
+        ptzDownLeft();
+      }
+      else {
+
+        if (ptzCamerasList.current[currentCam.current])
+          axios
+            .get(
+              api_node +
+              "contDl/" +
+              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][1] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][2]
+            )
+            .then((res) => {
+              console.log(res);
+            })
+            .catch((e) => console.log(e));
+      }
+    }, 250);
+
+  }
+  function continuePtzDownRight() {
+    mousedown = true;
+
+    downTime = Date.now();
+
+    setTimeout(() => {
+      if (!mousedown) {
+        ptzDownRight();
+      }
+      else {
+
+        if (ptzCamerasList.current[currentCam.current])
+          axios
+            .get(
+              api_node +
+              "contDr/" +
+              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][1] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][2]
+            )
+            .then((res) => {
+              console.log(res);
+            })
+            .catch((e) => console.log(e));
+      }
+    }, 250);
+
+  }
+  function continuePtzDown() {
+    mousedown = true;
+
+    downTime = Date.now();
+
+    setTimeout(() => {
+      if (!mousedown) {
+        ptzDown();
+      }
+      else {
+
+        if (ptzCamerasList.current[currentCam.current])
+          axios
+            .get(
+              api_node +
+              "contDn/" +
+              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][1] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][2]
+            )
+            .then((res) => {
+              console.log(res);
+            })
+            .catch((e) => console.log(e));
+      }
+    }, 250);
+
+  }
+
+  function continuePtzZoomIn() {
+    mousedown = true;
+    downTime = Date.now();
+
+    setTimeout(() => {
+      if (!mousedown) {
+        ptzZoomIn();
+      }
+      else {
+        if (ptzCamerasList.current[currentCam.current])
+          axios
+            .get(
+              api_node +
+              "contZi/" +
+              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][1] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][2]
+            )
+            .then((res) => {
+              console.log(res);
+            })
+            .catch((e) => console.log(e));
+
+      }
+    }, 250);
+
+  }
+
+  function continuePtzZoomOut() {
+    mousedown = true;
+    downTime = Date.now();
+
+    setTimeout(() => {
+      if (!mousedown) {
+        ptzZoomOut();
+      }
+      else {
+        if (ptzCamerasList.current[currentCam.current])
+          axios
+            .get(
+              api_node +
+              "contZo/" +
+              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][1] +
+              "/" +
+              ptzCamerasList.current[currentCam.current][2]
+            )
+            .then((res) => {
+              console.log(res);
+            })
+            .catch((e) => console.log(e));
+
+      }
+    }, 250);
+
+  }
+  function increaseFocus() {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "If/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+  function decreaseFocus() {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "Df/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+  function increaseIris() {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "Ii/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+  function decreaseIris() {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "Di/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+  function setHomePosition() {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "Sh/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+  function gotoHomePosition() {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "Gh/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+  function ptzStop() {
+    const upTime = Date.now();
+    if (upTime - downTime > 250) {
+      if (ptzCamerasList.current[currentCam.current])
+        axios
+          .get(
+            api_node +
+            "stop/" +
+            ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+            "/" +
+            ptzCamerasList.current[currentCam.current][1] +
+            "/" +
+            ptzCamerasList.current[currentCam.current][2]
+          )
+          .then((res) => {
+            console.log(res);
+            logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
+          })
+          .catch((e) => console.log(e));
+    }
+    else {
+      mousedown = false;
+    }
+  }
+  function handleGoToPreset() {
+    console.log("selected Preset is " + JSON.stringify(selectedPreset))
+    if (ptzCamerasList.current[currentCam.current]) {
+      axios
+        .get(
+          api_node +
+          "goToPreset/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          selectedPreset
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+    }
+  }
+
+
+  function videoSource() {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "vidSource/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2]
+        )
+        .then((res) => {
+          console.log(JSON.stringify(res.data));
+          var data = res.data;
+          setBrightness(data.brt * 100);
+          setContrast(data.con * 100);
+          setSaturation(data.sat * 100);
+          setSharpness(data.shp * 100);
+          setBackLight(data.backLightComp ? data.backLightComp : false);
+          setExposure(data.exposure ? data.exposure : false);
+          setFocus(data.focus ? data.focus : false);
+          setIrCutFilter(data.irCutFilter ? data.irCutFilter : false);
+          setDynamicRange(
+            data.wideDynamicRange ? data.wideDynamicRange : false
+          );
+          setWhiteBalance(data.whiteBalance ? data.whiteBalance : false);
+          setPresets(pres => {
+            return data.presets ? data.presets : []
+          });
+          setResolutions(res => {
+            return data.resolutions ? data.resolutions : []
+          })
+          setMaxFrame(frame => {
+            // console.log("MIN IS " + data.frameRateRange ? Math.min(...data.frameRateRange.split(" ")) : [])
+            return data.frameRateRange ? Math.max(...data.frameRateRange.split(" ")) : 0;
+          })
+          setMinFrame(frame => {
+            // console.log("MAX IS " + data.frameRateRange ? Math.max(...data.frameRateRange.split(" ")) : [])
+            return data.frameRateRange ? Math.min(...data.frameRateRange.split(" ")) : 0;
+          })
+          console.log(JSON.stringify(data.presets))
+        })
+        .catch((e) => console.log(e));
+
+    axios.get(api_node + 'getSpeeds/').then(res => {
+
+      var data = res.data;
+
+      console.log(JSON.stringify(data))
+      setZoomSpeed((data.zoomSpeed));
+      setPanSpeed((data.panSpeed));
+      setTiltSpeed((data.tiltSpeed));
+    }).catch(e => {
+      console.log(e)
+    })
+  }
+
+  function changePanSpeed(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "panSpeed/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeTiltSpeed(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "tiltSpeed/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeZoomSpeed(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "zoomSpeed/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeBrightness(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "setBrt/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeContrast(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "setCon/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeSaturation(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "setSat/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeSharpness(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "setShp/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeBacklight(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "setBackLight/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeExposure(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "setExposure/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeFocus(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "setFocus/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeIRFilter(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "setIRFilter/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeDynamicRange(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "setDynamicRange/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeWhitBalance(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "setWhiteBalance/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  const [previousGrid, setPreviousGrid] = useState([]);
+
+  async function exitfull() {
+    let video = document.getElementById("hls-225");
+    const fullElement = document.getElementById("vid-div-full");
+    const gridValue = grid;
+
+    if (fullElement.classList.contains("fb-100-full")) {
+      // if (waitOrPlay.current[225] == 'l' && (Date.now() - checkWaitOrPlay.current[225]) <= 2500) {
+      //     return
+      // }
+      // setGrid(previousGrid)
+      video.style.transform = `rotate(${0}deg) scale(${1})`;
+      fullElement.classList.toggle("fb-100-full");
+
+      for (let i = 0; i < (gridValue + 1) * (gridValue + 1); i++) {
+        document
+          .getElementById("vid-div-" + parseInt(i))
+          .classList.toggle("hidden");
+      }
+      fullElement.classList.toggle("hidden");
+      // if (videoLoaded.current[id]) {
+      //     // removeVideo(videoCount)
+      //     // document.getElementById('cen-'+parseInt(id))
+      //     // document.getElementById('hls-' + parseInt(videoCount)).controls = false
+      //     var url = wsUrl + document.getElementById('cen-' + parseInt(id)).innerText
+      try {
+        hlsArr.current[225].hls.detachMediaElement();
+        hlsArr.current[225].hls.destroy();
+      } catch (e) {
+        console.log(e);
+      }
+      videoLoaded.current[225] = false;
+      if (ptzActive) {
+        // document.getElementById('image-close').click()
+        document.getElementById("ptz-close").click();
+        // setPtzActive(current=>!current)
+      }
+      //     // hlsArr.current[id].hls = new Hls(config)
+      //     // hlsArr.current[id].hls.loadSource(url)
+      //     await createHLS(url, document.getElementById('hls-225'), 225)
+      //     // hlsArr.current[id].hls.attachMedia(document.getElementById('hls-' + parseInt(id)))
+      //     // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
+      //     return
+      // }
+    }
+  }
+
+  async function fullscreen(e) {
+    if (e.preventDefault) e.preventDefault();
+    // setRemoveGrid(true)
+    const element = document.getElementById(e.target.parentNode.id);
+    console.log(element);
+    const fullElement = document.getElementById("vid-div-full");
+    // console.log(element)
+    if (!element) {
+      console.log("returning");
+      return;
+    }
+    let video = document.getElementById("hls-225");
+    const id =
+      element.id.length == 9
+        ? parseInt(element.id[8])
+        : element.id.length == 10
+          ? element.id[8] + element.id[9]
+          : element.id[8] + element.id[9] + element.id[10];
+    let angle = sessionStorage.getItem(id + "-angle")
+      ? sessionStorage.getItem(id + "-angle")
+      : 0;
+    let scale = sessionStorage.getItem(id - "scale")
+      ? sessionStorage.getItem(id - "scale")
+      : 1;
+
+    // console.log("Fullscreen " + id + " " + Date.now() - checkWaitOrPlay.current[id])
+    // console.log("grid id is" + id)
+
+    const gridValue = layout ? 12 : (layout1 ? 21 : (layout2 ? 14 : (grid + 1) * (grid + 1)));
+    if (fullElement.classList.contains("fb-100-full")) {
+      // if (waitOrPlay.current[225] == 'l' && (Date.now() - checkWaitOrPlay.current[225]) <= 2500) {
+      //     return
+      // }
+      // setGrid(previousGrid)
+      video.style.transform = `rotate(${0}deg) scale(${1})`;
+      fullElement.classList.toggle("fb-100-full");
+
+      for (let i = 0; i < (gridValue); i++) {
+        document
+          .getElementById("vid-div-" + parseInt(i))
+          .classList.toggle("hidden");
+      }
+      fullElement.classList.toggle("hidden");
+      // if (videoLoaded.current[id]) {
+      //     // removeVideo(videoCount)
+      //     // document.getElementById('cen-'+parseInt(id))
+      //     // document.getElementById('hls-' + parseInt(videoCount)).controls = false
+      //     var url = wsUrl + document.getElementById('cen-' + parseInt(id)).innerText
+      try {
+        hlsArr.current[225].hls.detachMediaElement();
+        hlsArr.current[225].hls.destroy();
+      } catch (e) {
+        console.log(e);
+      }
+      videoLoaded.current[225] = false;
+      console.log("exiting full screen");
+      if (ptzActive) {
+        console.log("exiting ptz active");
+        // document.getElementById('image-close').click()
+        document.getElementById("ptz-close").click();
+        // setPtzActive(current=>!current)
+      }
+      //     // hlsArr.current[id].hls = new Hls(config)
+      //     // hlsArr.current[id].hls.loadSource(url)
+      //     await createHLS(url, document.getElementById('hls-225'), 225)
+      //     // hlsArr.current[id].hls.attachMedia(document.getElementById('hls-' + parseInt(id)))
+      //     // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
+      //     return
+      // }
+    } else {
+      setPreviousGrid(grid);
+      fullElement.classList.toggle("fb-100-full");
+
+      for (let i = 0; i < gridValue; i++) {
+        console.log("i is = " + i);
+        document
+          .getElementById("vid-div-" + parseInt(i))
+          .classList.toggle("hidden");
+      }
+      fullElement.classList.toggle("hidden");
+      if (videoLoaded.current[id]) {
+        if (!ptzActive) {
+          // document.getElementById('image-close').click()
+          // document.getElementById('ptz-close').click()
+          document.getElementById("ptz-open").click();
+          // setPtzActive(current=>!current)
+        }
+        // removeVideo(videoCount)
+        // document.getElementById('cen-'+parseInt(id))
+        // document.getElementById('hls-' + parseInt(videoCount)).controls = false
+        let camName = document.getElementById("cen-" + parseInt(id)).innerText;
+        currentCam.current = camName;
+        var url = wsUrl + ports.current[camName] + camName + "*";
+        document.getElementById("cen-" + parseInt(225)).innerText = camName;
+        document.getElementById("id-" + parseInt(225)).innerText = "(" + idmap.current[camName] + ")";
+        // hlsArr.current[id].hls.detachMediaElement()
+        // hlsArr.current[id].hls.destroy()
+        // hlsArr.current[id].hls = new Hls(config)
+        // hlsArr.current[id].hls.loadSource(url)
+        videoLoaded.current[225] = true;
+        video.style.transform = `rotate(${angle}deg) scale(${scale})`;
+        await createHLS(
+          url,
+          document.getElementById("hls-" + parseInt(225)),
+          225
+        );
+        // hlsArr.current[id].hls.attachMedia(document.getElementById('hls-' + parseInt(id)))
+        // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
+        return;
+      }
+      // setGrid(0)
+    }
+  }
+
+  async function videoRotate(i) {
+    videoRotated.current = i;
+    handleVideoRotateModal();
+  }
+
+  function clickToMove(event) {
+    if (clickTimeout.current != null) {
+      return;
+    }
+    // Get the bounding box of the element
+    const myElement = document.getElementById("hls-225");
+    const rect = myElement.getBoundingClientRect();
+
+    // Calculate the center coordinates
+    const centerX = rect.width / 2;
+    const centerY = rect.height / 2;
+
+    // Calculate click coordinates relative to the element
+    const clickX = event.clientX - rect.left;
+    const clickY = event.clientY - rect.top;
+
+
+    // Transform to have (0,0) at the center
+    const relativeX = ((clickX - centerX) * 2) / rect.width;
+    const relativeY = ((centerY - clickY) * 2) / rect.height; // Invert Y-axis to match typical Cartesian system
+    console.log("coordinates are " + relativeX + " and " + relativeY)
+
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "clickToMove/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          relativeX +
+          "/" +
+          relativeY
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+    clickTimeout.current = setTimeout(() => {
+      console.log("timeout ended");
+      clearTimeout(clickTimeout.current);
+      clickTimeout.current = null;
+    }, 100);
+
+    //Normalize from -1 to 1
+    // relativeX = relativeX/rect.width
+    // relativeY = relativeY/rect.height
+
+    console.log(`Relative Coordinates: (${relativeX}, ${relativeY})`);
+  }
+  //**********************************************CLICK TO ZOOOOOOOOOOOOOOMMMMMMMMMMMM************************** */
+  //     function clickToZoom(event){
+  //         clearTimeout(clickTimeout.current)
+  //         clickTimeout.current = null
+  //         // Get the bounding box of the element
+  //         const myElement=document.getElementById('hls-225')
+  //         const rect = myElement.getBoundingClientRect();
+
+  //         // Calculate the center coordinates
+  //         const centerX = rect.width / 2;
+  //         const centerY = rect.height / 2;
+
+  //         // Calculate click coordinates relative to the element
+  //         const clickX = event.clientX - rect.left;
+  //         const clickY = event.clientY - rect.top;
+
+  //         // Transform to have (0,0) at the center
+  //         const relativeX = (clickX - centerX)*2/rect.width;
+  //         const relativeY = (centerY - clickY)*2/rect.height; // Invert Y-axis to match typical Cartesian system
+
+  //         if (ptzCamerasList.current[currentCam.current])
+  //             axios.get(api_node + 'clickToZoom/' + ptzCamerasList.current[currentCam.current][0].split(':')[0] + '/' + ptzCamerasList.current[currentCam.current][1] + '/' + ptzCamerasList.current[currentCam.current][2] + '/' + relativeX + '/' + relativeY)
+  //                 .then(res => { console.log(res) }).catch(e => console.log(e))
+  //         //Normalize from -1 to 1
+  //         // relativeX = relativeX/rect.width
+  //         // relativeY = relativeY/rect.height
+
+  //         console.log(`Relative Coordinates: (${relativeX}, ${relativeY})`);
+  // }
+
+  function scrollZoom(e) {
+    if (scrollTimeout.current != null) return;
+
+    const deltaY = e.deltaY;
+    const myElement = document.getElementById("hls-225");
+    const rect = myElement.getBoundingClientRect();
+
+    // Calculate the center coordinates
+    const centerX = rect.width / 2;
+    const centerY = rect.height / 2;
+
+    // Calculate click coordinates relative to the element
+    const clickX = e.clientX - rect.left;
+    const clickY = e.clientY - rect.top;
+
+    // Transform to have (0,0) at the center
+    const relativeX = ((clickX - centerX) * 2) / rect.width;
+    const relativeY = ((centerY - clickY) * 2) / rect.height;
+
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "scrollZoom/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          relativeX +
+          "/" +
+          relativeY +
+          "/" +
+          deltaY
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+    scrollTimeout.current = setTimeout(() => {
+      clearTimeout(scrollTimeout.current);
+      scrollTimeout.current = null;
+    }, 200);
+  }
+
+
+
+
+  function changeRes(value) {
+    console.log('RESOLUTION ' + value)
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "changeRes/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+  function changeFrame(value) {
+    if (ptzCamerasList.current[currentCam.current])
+      axios
+        .get(
+          api_node +
+          "changeFrame/" +
+          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][1] +
+          "/" +
+          ptzCamerasList.current[currentCam.current][2] +
+          "/" +
+          value
+        )
+        .then((res) => {
+          console.log(res);
+        })
+        .catch((e) => console.log(e));
+  }
+
+
+
+  function handleSetNewPreset() {
+    document.getElementById('')
+    axios
+      .get(
+        api_node +
+        "setPreset/" +
+        ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+        "/" +
+        ptzCamerasList.current[currentCam.current][1] +
+        "/" +
+        ptzCamerasList.current[currentCam.current][2] +
+        "/" +
+        newPreset
+      )
+      .then((res) => {
+        console.log(res);
+        videoSource()
+      })
+      .catch((e) => console.log(e));
+  }
+
+  function startTour() {
+    const payload = {
+      presets: selectedPresets,
+      waitIntervalSeconds: document.getElementById('tour-dwell-time').value
+    };
+
+    console.log('Sending request to start preset cycle...');
+
+
+    axios.post(api_node +
+      "cyclePresets/start/" +
+      ptzCamerasList.current[currentCam.current][0].split(":")[0] +
+      "/" +
+      ptzCamerasList.current[currentCam.current][1] +
+      "/" +
+      ptzCamerasList.current[currentCam.current][2] +
+      "/", payload)
+      .then(response => {
+        console.log('Server Response:', response.data);
+      })
+      .catch(error => {
+        if (error.response) {
+          console.error('Error starting cycle:', error.response.data);
+        } else {
+          console.error('Error:', error.message);
+        }
+      });
+  }
+
+  // function recordClip(){
+  //   if(startVideo==false){
+  //     setStartVideo(true)
+  //     const video =  document.getElementById('hls-0')
+  //   }
+  // }
+
+  return (
+    <>
+      <Navbar />
+      <PermissionRequestModal
+        open={permModalOpen}
+        onClose={() => setPermModalOpen(false)}
+        moduleName={permModuleRef.current || 'camera'}
+        activityName={permActivityRef.current || 'view'}
+        onResult={handlePermResult}
+      />
+      <AlarmModal
+        show={showAlarmModal}
+        onClose={() => setShowAlarmModal(false)}
+        alarms={alarmsState}
+        cameraList={cameraList.current}
+        deviceGroups={groups}
+        logs={logsState}
+        onSaveSettings={handleSaveAlarmSettings}
+        onArchive={handleArchiveLogs}
+      />
+      <div id="snackbar">Motion Detected</div>
+      <div className="w-full text-left bg-gray-800">
+        <button
+          onClick={() => setIsActive((current) => !current)}
+          className="mt-1 mb-1.5 ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+          type="button"
+          data-drawer-target="drawer-navigation"
+          data-drawer-show="drawer-navigation"
+          aria-controls="drawer-navigation"
+        >
+          Select Cameras <FontAwesomeIcon className="ml-1" icon={faCamera} />
+        </button>
+        {/* <button
+          id="ptz-open"
+          onClick={() =>
+            setPtzActive((current) => {
+              if (current) return current;
+              else return !current;
+            })
+          }
+          className="mt-1 mb-1.5 ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+          type="button"
+          data-drawer-target="drawer-right"
+          data-drawer-hide="drawer-right"
+          data-drawer-show="drawer-right"
+          data-drawer-placement="right"
+          aria-controls="drawer-right"
+        >
+          PTZ <FontAwesomeIcon className="ml-1" icon={faArrows} />
+        </button> */}
+
+        <button
+          className="hidden max-md:inline-flex text-white focus:ring-4 font-medium rounded-md text-xs px-3 py-1.5 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+          onClick={() => setShowDropdown((prev) => !prev)}
+        >
+          Show All
+        </button>
+        {showDropdown && (<div className="absolute left-2 mt-1 bg-gray-700 rounded-md shadow-lg z-10">
+          <div className="z-10 font-normal divide-y rounded-lg shadow w-min bg-gray-700 divide-gray-600">
+            <button
+              id="dropdownNavbarLinkx"
+              data-dropdown-toggle="dropdownNavbargrid"
+              onClick={() => setSmallGrid(!smallGrid)}
+              className="mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            >
+              Grid
+              <FontAwesomeIcon className="ml-2" icon={faTh} /></button>
+            {smallGrid && (<div
+              id="dropdownNavbargrid"
+              className="z-10  font-normal divide-y rounded-lg shadow w-16 bg-gray-700 divide-gray-600"
+            >
+              <ul
+                className="z-10 left-5 text-xs fixed text-gray-700 text-black  bg-gray-700"
+                aria-labelledby="dropdownLargeButton"
+              >
+                <li className="relative group">
+                  <button
+                    // onClick={() => setGrid(-1)}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${layout | layout1 | layout2 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    Views
+                  </button>
+
+                  <ul className="absolute top-0 left-[66px] w-20 bg-gray-700 text-white rounded-md shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-opacity duration-300">
+                    <li>  <button onClick={() => {
+                      setGrid(null);
+                      setLayout(true)
+                      setLayout1(false)
+                      setLayout2(false)
+                    }}
+                      className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${layout ? "bg-blue-700" : "bg-gray-600"
+                        } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                    >
+                      < VscLayoutPanelLeft className="rotate-90" />
+                    </button></li>
+                    <li>
+                      <button onClick={() => {
+                        setGrid(null);
+                        setLayout(false)
+                        setLayout1(true)
+                        setLayout2(false)
+                      }}
+                        className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${layout1 ? "bg-blue-700" : "bg-gray-600"
+                          } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                      >
+                        < TfiLayoutAccordionSeparated />
+                      </button>
+                    </li>
+                    <li>
+                      <button onClick={() => {
+                        setGrid(null);
+                        setLayout1(false)
+                        setLayout2(true)
+                        setLayout(false)
+                      }}
+                        className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${layout2 ? "bg-blue-700" : "bg-gray-600"
+                          } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                      >
+                        < RiLayout4Fill className="rotate-90" />
+                      </button>
+                    </li>
+                  </ul>
+                </li>
+                <li>
+                  <button
+                    id="1-grid"
+                    onClick={() => {
+                      sessionStorage.setItem("grid", 0);
+                      setGrid(0);
+                      setLayout(false)
+                      setLayout1(false)
+                      setLayout2(false)
+                    }}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${grid === 0 ? "bg-blue-700" : "bg-gray-600"
+                      } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    1x1
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="2-grid"
+                    onClick={() => {
+                      sessionStorage.setItem("grid", 1);
+                      setGrid(1);
+                      setLayout(false)
+                      setLayout1(false)
+                      setLayout2(false)
+                    }}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${grid === 1 ? "bg-blue-700" : "bg-gray-600"
+                      } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    2x2
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="3-grid"
+                    onClick={() => {
+                      sessionStorage.setItem("grid", 2);
+                      setGrid(2);
+                    }}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${grid === 2 ? "bg-blue-700" : "bg-gray-600"
+                      } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    3x3
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="4-grid"
+                    onClick={() => {
+                      sessionStorage.setItem("grid", 3);
+                      setGrid(3);
+                      setLayout(false)
+                      setLayout1(false)
+                      setLayout2(false)
+                    }}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${grid === 3 ? "bg-blue-700" : "bg-gray-600"
+                      } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    4x4
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="5-grid"
+                    onClick={() => {
+                      sessionStorage.setItem("grid", 4);
+                      setGrid(4);
+                      setLayout(false)
+                      setLayout1(false)
+                      setLayout2(false)
+                    }}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${grid === 4 ? "bg-blue-700" : "bg-gray-600"
+                      } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    5x5
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="6-grid"
+                    onClick={() => {
+                      sessionStorage.setItem("grid", 5);
+                      setGrid(5);
+                      setLayout(false)
+                      setLayout1(false)
+                      setLayout2(false)
+                    }}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${grid === 5 ? "bg-blue-700" : "bg-gray-600"
+                      } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    6x6
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="7-grid"
+                    onClick={() => {
+                      sessionStorage.setItem("grid", 6);
+                      setGrid(6);
+                      setLayout(false)
+                      setLayout1(false)
+                      setLayout2(false)
+                    }}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${grid === 6 ? "bg-blue-700" : "bg-gray-600"
+                      } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    7x7
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="8-grid"
+                    onClick={() => {
+                      sessionStorage.setItem("grid", 7);
+                      setGrid(7);
+                      setLayout(false)
+                      setLayout1(false)
+                      setLayout2(false)
+                    }}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${grid === 7 ? "bg-blue-700" : "bg-gray-600"
+                      } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    8x8
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="9-grid"
+                    onClick={() => {
+                      sessionStorage.setItem("grid", 8);
+                      setGrid(8);
+                      setLayout(false)
+                      setLayout1(false)
+                      setLayout2(false)
+                    }}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${grid === 8 ? "bg-blue-700" : "bg-gray-600"
+                      } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    9x9
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="10-grid"
+                    onClick={() => {
+                      sessionStorage.setItem("grid", 9);
+
+                      setGrid(9);
+                      setLayout(false)
+                      setLayout1(false)
+                      setLayout2(false)
+                    }}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${grid === 9 ? "bg-blue-700" : "bg-gray-600"
+                      } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    10x10
+                  </button>
+                </li>
+                <li>
+                  <button
+                    id="10-grid"
+                    onClick={() => {
+                      sessionStorage.setItem("grid", 14);
+                      setGrid(14);
+                      setLayout(false)
+                      setLayout1(false)
+                      setLayout2(false)
+                    }}
+                    className={`mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 ${grid === 14 ? "bg-blue-700" : "bg-gray-600"
+                      } hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    15x15
+                  </button>
+                </li>
+              </ul>
+            </div>)}
+
+            <button
+              id="dropdownNavbarLinkR"
+              data-dropdown-toggle="dropdownNavbarrotate"
+              className="mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+              onClick={(() => setSmallRotate(!smallRotate))}
+            >
+              Rotate
+              <FontAwesomeIcon
+                className="ml-2 fa-flip-horizontal"
+                icon={faClockRotateLeft}
+              />  </button>
+            {smallRotate && <div
+              id="dropdownNavbarrotate"
+              className="absolute right-5 z-10 font-normal divide-y rounded-lg shadow w-16 bg-white divide-gray-600"
+            >
+              <ul
+                onClick={(e) => {
+                  e.preventDefault();
+                }}
+                className="text-xs text-gray-700 text-black"
+                aria-labelledby="dropdownLargeButton"
+              >
+                <li>
+                  <button
+                    onClick={() => {
+                      logActivity("Camera Carosel Played ");
+                      setRotate(15)
+                    }
+                    }
+                    className="mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+                  >
+                    15s
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => {
+                      logActivity("Camera Carosel Played ");
+                      setRotate(30)
+                    }
+                    }
+                    className="mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+                  >
+                    30s
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => {
+                      logActivity("Camera Carosel Played ");
+                      setRotate(45)
+                    }
+                    }
+                    className="mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+                  >
+                    45s
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => {
+                      logActivity("Camera Carosel Played ");
+                      setRotate(60)
+                    }
+                    }
+                    className="mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-md px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+                  >
+                    60s
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={handleRotateModal}
+                    className="mt-1 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-xs px-1 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+                  >
+                    Custom
+                  </button>
+                </li>
+
+                <li>
+                  <button
+                    onClick={() => setRotate(0)}
+                    className="mt-1.5 mb-1 ml-1 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+                  >
+                    No Rotate
+                  </button>
+                </li>
+              </ul>
+            </div>}
+
+            <button
+              onClick={() => {
+                removeAll();
+                logActivity("All Cameras Removed ");
+              }}
+              className="mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+              type="button"
+            >
+              Remove All <FontAwesomeIcon className="ml-1" icon={faTimes} />
+            </button>
+            <button
+              onClick={() => {
+                reloadAll();
+                logActivity("All Cameras Reloaded ");
+              }}
+              className="mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+              type="button"
+            >
+              Reload All <FontAwesomeIcon className="ml-1" icon={faRefresh} />
+            </button>
+            {/* <button
+              onClick={() => {
+                setEventPopUp((popUp) => {
+                  return !popUp;
+                });
+              }}
+              className="mt-1.5 ml-2 mb-1.5 text-white focus:ring-4 rounded-md text-xs px-2.5 pt-[0.4rem]  pb-1 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            >
+              {eventPopUp ? (
+                <label
+                  htmlFor="Event Pop-Up Off"
+                  className=" inline-flex items-center cursor-pointer"
+                >
+                  <span className="relative">
+                    <span className="block w-10 h-4 bg-gray-400 rounded-full shadow-inner whitespace-nowrap"></span>
+                    <span className="absolute block w-4 h-2 mt-1 ml-1 bg-white rounded-full shadow inset-y-0 left-0 focus-within:shadow-outline transition-transform duration-300 ease-in-out whitespace-nowrap">
+                      <input
+                        id="unchecked"
+                        type="checkbox"
+                        className="absolute opacity-0 w-0 h-0 whitespace-nowrap"
+                      />
+                    </span>
+                  </span>
+                  <span className="ml-3 text-xs whitespace-nowrap">Event Pop-Up Off</span>
+                </label>
+              ) : (
+                <label
+                  htmlFor="Event Pop-Up On"
+                  className=" inline-flex items-center cursor-pointer"
+                >
+                  <span className="relative">
+                    <span className="block w-10 whitespace-nowrap h-4 bg-gray-400 rounded-full shadow-inner"></span>
+                    <span className="absolute block w-4 h-2 mt-1 ml-1 rounded-full shadow inset-y-0 left-0 focus-within:shadow-outline transition-transform duration-300 ease-in-out bg-blue-500 transform translate-x-full">
+                      <input
+                        id="checked"
+                        type="checkbox"
+                        class="absolute opacity-0 w-0 h-0 whitespace-nowrap"
+                      />
+                    </span>
+                  </span>
+                  <span className="ml-3 text-xs whitespace-nowrap">Event Pop-Up On</span>
+                </label>
+              )}
+            </button> */}
+            <button
+              onClick={() => setShowAlarmModal(true)}
+              className="mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-indigo-800"
+              type="button"
+            >
+              Alarms <FontAwesomeIcon className="ml-1" icon={faBell} />
+            </button>
+          </div></div>)}
+        <div div className="hidden md:inline-flex ">
+          <button
+            id="dropdownNavbarLinkx"
+            disabled={removeGrid}
+            data-dropdown-toggle="dropdownNavbargrid"
+            className={`mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 ${removeGrid ? 'bg-gray-500 cursor-not-allowed' : 'bg-gray-600 hover:bg-blue-700'} focus:outline-none focus:ring-blue-800`}
+          >
+            Grid
+            <FontAwesomeIcon className="ml-2" icon={faTh} />
+            <div
+              id="dropdownNavbargrid"
+              className="z-[99] hidden font-normal divide-y rounded-lg shadow w-40 bg-gray-700 divide-gray-600" // Increased width
+            >
+              <ul
+                className="text-xs text-gray-700 text-black p-1"
+                aria-labelledby="dropdownNavbarLinkx"
+              >
+                {/* Layout Options */}
+                <li className="relative group">
+                  <button className={`w-full text-left px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${layout || layout1 || layout2 ? "bg-blue-600" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}>
+                    Views
+                  </button>
+                  <ul className="absolute top-0 left-full w-24 ml-1 bg-gray-700 text-white rounded-md shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-opacity duration-300 p-1 z-30">
+                    <li><button onClick={() => { setGrid(null); setLayout(true); setLayout1(false); setLayout2(false); }} className={`w-full flex justify-center items-center text-center my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${layout ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}><VscLayoutPanelLeft className="rotate-90 text-sm" /></button></li>
+                    <li><button onClick={() => { setGrid(null); setLayout(false); setLayout1(true); setLayout2(false); }} className={`w-full flex justify-center items-center text-center my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${layout1 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}><TfiLayoutAccordionSeparated className="text-sm" /></button></li>
+                    <li><button onClick={() => { setGrid(null); setLayout(false); setLayout1(false); setLayout2(true); }} className={`w-full flex justify-center items-center text-center my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${layout2 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}><RiLayout4Fill className="rotate-90 text-sm" /></button></li>
+                  </ul>
+                </li>
+                {/* Grid Size Options */}
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 14].map(gVal => {
+                  const label = gVal === 14 ? '15x15' : `${gVal + 1}x${gVal + 1}`;
+                  return (
+                    <li key={`grid-${gVal}`}>
+                      <button
+                        onClick={() => { setGrid(gVal); sessionStorage.setItem("grid", gVal); setLayout(false); setLayout1(false); setLayout2(false); }}
+                        className={`w-full text-left my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${grid === gVal && !layout && !layout1 && !layout2 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                      >
+                        {label}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </button>
+          <button
+            id="dropdownNavbarLinkR"
+            data-dropdown-toggle="dropdownNavbarrotate"
+            className="mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+          >
+            Rotate
+            <FontAwesomeIcon className="ml-2 fa-flip-horizontal" icon={faClockRotateLeft} />
+            <div
+              id="dropdownNavbarrotate"
+              className="z-[99] hidden font-normal divide-y rounded-lg shadow w-24 bg-gray-700 divide-gray-600"
+            >
+              <ul className="text-xs text-gray-700 text-black p-1" aria-labelledby="dropdownNavbarLinkR">
+                {[15, 30, 45, 60].map(rVal => (
+                  <li key={`rotate-${rVal}`}>
+                    <button
+                      onClick={() => setRotate(rVal)}
+                      className={`w-full text-left my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${rotate === rVal ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                    >
+                      {rVal}s
+                    </button>
+                  </li>
+                ))}
+                <li>
+                  <button
+                    onClick={handleRotateModal}
+                    className="w-full text-left my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+                  >
+                    Custom
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => setRotate(0)}
+                    className={`w-full text-left my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${rotate === 0 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                  >
+                    No Rotate
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </button>
+          <button
+            onClick={() => {
+              removeAll();
+            }}
+            className="mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            type="button"
+          >
+            Remove All <FontAwesomeIcon className="ml-1" icon={faTimes} />
+          </button>
+          <button
+            onClick={() => {
+              reloadAll();
+            }}
+            className="mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            type="button"
+          >
+            Reload All <FontAwesomeIcon className="ml-1" icon={faRefresh} />
+          </button>
+          <button
+            onClick={() => setShowAlarmModal(true)}
+            className="mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-indigo-800"
+            type="button"
+          >
+            Alarms <FontAwesomeIcon className="ml-1" icon={faBell} />
+          </button>
+          {/* <button
+            onClick={() => {
+              setEventPopUp((popUp) => {
+                return !popUp;
+              });
+            }}
+            className="mt-1.5 ml-2 mb-1.5 text-white focus:ring-4 rounded-md text-xs px-2.5 pt-[0.4rem]  pb-1 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+          >
+            {eventPopUp ? (
+              <label
+                htmlFor="Event Pop-Up Off"
+                className=" inline-flex items-center cursor-pointer"
+              >
+                <span className="relative">
+                  <span className="block w-10 h-4 bg-gray-400 rounded-full shadow-inner"></span>
+                  <span className="absolute block w-4 h-2 mt-1 ml-1 bg-white rounded-full shadow inset-y-0 left-0 focus-within:shadow-outline transition-transform duration-300 ease-in-out">
+                    <input
+                      id="unchecked"
+                      type="checkbox"
+                      className="absolute opacity-0 w-0 h-0"
+                    />
+                  </span>
+                </span>
+                <span className="ml-3 text-xs">Event Pop-Up Off</span>
+              </label>
+            ) : (
+              <label
+                htmlFor="Event Pop-Up On"
+                className=" inline-flex items-center cursor-pointer"
+              >
+                <span className="relative">
+                  <span className="block w-10 h-4 bg-gray-400 rounded-full shadow-inner"></span>
+                  <span className="absolute block w-4 h-2 mt-1 ml-1 rounded-full shadow inset-y-0 left-0 focus-within:shadow-outline transition-transform duration-300 ease-in-out bg-blue-500 transform translate-x-full">
+                    <input
+                      id="checked"
+                      type="checkbox"
+                      class="absolute opacity-0 w-0 h-0"
+                    />
+                  </span>
+                </span>
+                <span className="ml-3 text-xs">Event Pop-Up On</span>
+              </label>
+            )}
+          </button> */}
+        </div>
+        <button
+          onClick={() => {
+            localStorage.setItem(
+              "darkMode",
+              darkMode == "false" ? "true" : "false"
+            );
+            // console.log("dark mode is"+!darkMode)
+            setDarkMode((darkMode) => {
+              if (darkMode == "false") return "true";
+              else return "false";
+            });
+          }}
+          style={{ paddingBottom: "0.3rem" }}
+          className="mt-2 ml-2 absolute right-0 text-white focus:ring-4 rounded-md text-xs px-2.5 pt-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+        >
+          {darkMode != "false" ? (
+            <label
+              htmlFor="Event Pop-Up Off"
+              className=" inline-flex items-center cursor-pointer"
+            >
+              <FaSun />
+            </label>
+          ) : (
+            <label
+              htmlFor="Event Pop-Up On"
+              className=" inline-flex items-center cursor-pointer"
+            >
+              <FaMoon />
+            </label>
+          )}
+        </button>
+        <button
+          id="ptz-open"
+          onClick={() =>
+            setPtzActive((current) => {
+              if (current) return current;
+              else return !current;
+            })
+          }
+          className="mt-2 mb-1.5 ml-2 absolute right-12 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+          type="button"
+          data-drawer-target="drawer-right"
+          data-drawer-hide="drawer-right"
+          data-drawer-show="drawer-right"
+          data-drawer-placement="right"
+          aria-controls="drawer-right"
+        >
+          PTZ <FontAwesomeIcon className="ml-1" icon={faArrows} />
+        </button>
+        {/* <button onClick={() => setRotate(rotate => !rotate)} className={"mt-1 mb-1 ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 hover:bg-blue-700 focus:outline-none focus:ring-blue-800 " + (rotate ? " bg-blue-700" : " bg-gray-600")} type="button">
+          Rotate<FontAwesomeIcon className='ml-1' icon={faRetweet} />
+        </button> */}
+      </div >
+      {/* Left Sidebar (Camera/Group Selection Drawer) */}
+      <div
+        id="drawer-navigation"
+        className={`liveSideBar fixed left-0 z-40 w-64 h-screen p-4 overflow-y-auto transition-transform ${isActive ? 'translate-x-0' : '-translate-x-full'} bg-gray-800`} // Control visibility with isActive state and translate
+        tabIndex="-1"
+        aria-labelledby="drawer-navigation-label"
+      >
+        <div className="flex justify-between items-center mb-4">
+          <Link
+            to="/AddGroup"
+            id="drawer-navigation-label"
+            className="text-base font-semibold uppercase text-gray-400 hover:text-white"
+          >
+            Add Group +
+          </Link>
+          <button
+            onClick={() => setIsActive(false)} // Close drawer
+            type="button"
+            data-drawer-hide="drawer-navigation"
+            aria-controls="drawer-navigation"
+            className="text-gray-400 bg-transparent rounded-lg text-xs p-1.5 inline-flex items-center hover:bg-gray-600 hover:text-white"
+            title="Close Menu"
+          >
+            <FontAwesomeIcon icon={faArrowLeft} />
+            <span className="sr-only">Close menu</span>
+          </button>
+        </div>
+
+        <div className="py-4 overflow-y-auto">
+          <ul className="space-y-2 font-medium">
+            {groups.map((group, index) => (
+              <li key={group.group_name || group.all_cameras_group || index}>
+                <div className="flex items-center p-2 rounded-lg text-white hover:bg-gray-700 cursor-pointer">
+                  <span
+                    draggable="true"
+                    onDragStart={dragStartHandleGroup}
+                    onClick={() => {
+                      playGroup(group);
+                      logActivity("Played Group ", group.group_name || group.all_cameras_group || "Unnamed Group");
+                    }
+                    }
+                    className="flex-grow" // Allow group name to take space
+                  >
+                    {group.group_name || group.all_cameras_group}
+                  </span>
+                  <FaChevronDown
+                    onClick={(e) => { e.stopPropagation(); setExpand(prev => (prev === index ? -1 : index)); }} // Toggle expand state
+                    className={`ml-2 transition-transform duration-200 ${expand === index ? 'rotate-180' : ''}`} // Rotate arrow
+                    title={expand === index ? "Collapse" : "Expand"}
+                  />
+                </div>
+                {/* Collapsible Camera List */}
+                {expand === index && (
+                  <ul className="pl-4 mt-1 space-y-1">
+                    {(group.camera_groups || group.all_cameras)?.map((device, deviceIndex) => {
+                      if (device.device_name) {
+                        return (
+                          <li
+                            key={device.device_name || deviceIndex}
+                            draggable="true"
+                            onDragStart={dragStartHandle} // Use standard camera drag handler
+                            className="flex items-center p-2 rounded-lg text-white hover:bg-gray-600 text-sm"
+                            onClick={(event) => {
+                              addVideo(event);
+                              logActivity(`Added Camera ${device.device_name} Livestream to grid`)
+                            }
+                            } // Add video on click
+                            title={`Add ${device.device_name} to grid`}
+                          >
+                            <FaVideo className="mr-2" />
+                            <span className="w-full">{device.device_name}</span> {/* Ensure span text is targeted by addVideo */}
+                          </li>
+                        );
+                      }
+                      return null; // Skip if device name is missing
+                    })}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      <div
+        id="drawer-right"
+        className="shadow-lg liveSideBar fixed right-0 z-40 w-64 p-4 overflow-hidden transition-transform translate-x-full bg-gray-800"
+        tabindex="-1"
+        aria-labelledby="drawer-right-label"
+      >
+        <div className="flex justify-between items-center mb-4">
+          <h2 id="drawer-right-label" className="text-sm font-semibold text-gray-400 truncate" title={currentCam.current}>
+            Camera: {currentCam.current}
+          </h2>
+          <button
+            id="ptz-close"
+            onClick={() => setPtzActive(current => !current)} // Close drawer
+            type="button"
+            data-drawer-hide="drawer-right"
+            aria-controls="drawer-right"
+            className="text-gray-400 bg-transparent rounded-lg text-xs p-1.5 inline-flex items-center justify-center hover:bg-gray-600 hover:text-white"
+            title="Close Controls"
+          >
+            <svg className="w-3 h-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 14 14"><path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="m1 1 6 6m0 0 6 6M7 7l6-6M7 7l-6 6" /></svg>
+            <span className="sr-only">Close menu</span>
+          </button>
+        </div>
+        <div className="flex place-content-center mb-4">
+          <div className="flex justify-center mb-4">
+            <button
+              className={`px-4 py-1 text-sm font-medium border rounded-l-lg focus:z-10 focus:ring-2 border-white focus:text-blue-500 focus:ring-blue-700 ${!ptzAndImage ? 'bg-blue-700 text-white' : 'bg-gray-600 text-gray-400 hover:text-white hover:bg-gray-700'}`}
+              onClick={() => setPtzAndImage(false)}
+              title="Show PTZ Controls"
+            >
+              PTZ
+            </button>
+            <button
+              className={`px-4 py-1 text-sm font-medium border rounded-r-lg focus:z-10 focus:ring-2 border-white focus:text-blue-500 focus:ring-blue-700 ${ptzAndImage ? 'bg-blue-700 text-white' : 'bg-gray-600 text-gray-400 hover:text-white hover:bg-gray-700'}`}
+              onClick={() => { setPtzAndImage(true); if (currentCam.current !== "NONE") videoSource(); }} // Fetch image settings on switch
+              title="Show Image Settings"
+            >
+              Image
+            </button>
+          </div>
+        </div>
+        {ptzAndImage ? (
+          <div className="space-y-4 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 150px)' }}> {/* Allow scrolling for image settings */}
+            <h3 className="text-center text-base font-semibold text-gray-400 mb-3">Image Settings</h3>
+            {/* Brightness */}
+            {typeof brightness === 'number' && (
+              <div>
+                <label htmlFor="brightness-range" className="block mb-1 text-xs font-medium text-white">Brightness ({brightness.toFixed(0)}%)</label>
+                <input id="brightness-range" type="range" min="0" max="100" value={brightness} onChange={(e) => {
+                  changeBrightness(Number(e.target.value)); setBrightness(Number(e.target.value)); logActivity(`Changed Brightness to ${e.target.value}% for ${currentCam.current}`)
+                }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
+              </div>
+            )}
+            {/* Contrast */}
+            {typeof contrast === 'number' && (
+              <div>
+                <label htmlFor="contrast-range" className="block mb-1 text-xs font-medium text-white">Contrast ({contrast.toFixed(0)}%)</label>
+                <input id="contrast-range" type="range" min="0" max="100" value={contrast} onChange={(e) => {
+                  changeContrast(Number(e.target.value));
+                  setContrast(Number(e.target.value));
+                  logActivity(`Changed Contrast to ${e.target.value}% for ${currentCam.current}`)
+                }
+                } className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
+              </div>
+            )}
+            {/* Saturation */}
+            {typeof saturation === 'number' && (
+              <div>
+                <label htmlFor="saturation-range" className="block mb-1 text-xs font-medium text-white">Saturation ({saturation.toFixed(0)}%)</label>
+                <input id="saturation-range" type="range" min="0" max="100" value={saturation} onChange={(e) => {
+                  changeSaturation(Number(e.target.value));
+                  setSaturation(Number(e.target.value));
+                  logActivity(`Changed Saturation to ${e.target.value}% for ${currentCam.current}`)
+                }
+                } className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
+              </div>
+            )}
+            {/* Sharpness */}
+            {typeof sharpness === 'number' && (
+              <div>
+                <label htmlFor="sharpness-range" className="block mb-1 text-xs font-medium text-white">Sharpness ({sharpness.toFixed(0)}%)</label>
+                <input id="sharpness-range" type="range" min="0" max="100" value={sharpness} onChange={(e) => {
+                  changeSharpness(Number(e.target.value));
+                  setSharpness(Number(e.target.value));
+                  logActivity(`Changed Sharpness to ${e.target.value}% for ${currentCam.current}`)
+                }
+                } className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
+              </div>
+            )}
+
+            {/* Resolution Dropdown */}
+            {brightness !== false && ( // Only show when other settings are loaded
+              <div>
+                <label htmlFor="resolution-select" className="block mb-1 text-xs font-medium text-white">Resolution</label>
+                <select
+                  id="resolution-select"
+                  defaultValue=""
+                  onChange={(e) => {
+                    changeRes(e.target.value);
+                    logActivity(`Changed Resolution to ${e.target.value} for ${currentCam.current}`)
+                  }
+                  }
+                  className="bg-gray-700 border border-gray-600 text-white text-xs rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2"
+                >
+                  <option value="" disabled >Select Resolution</option>
+                  {resolutions.length &&
+                    resolutions.map(res => {
+                      return (<option key={res.width + 'X' + res.height} value={res.width + 'X' + res.height}>{res.width + ' X ' + res.height}</option>)
+                    })}
+                </select>
+              </div>
+            )}
+
+            {/* START: Framerate Dropdown ADDED */}
+            {minFrame >= 0 && maxFrame >= 0 && ( // Check if min/max frames are available
+              <div>
+                <label htmlFor="framerate-select" className="block mb-1 text-xs font-medium text-white">Framerate</label>
+                <select
+                  id="framerate-select"
+                  defaultValue=""
+                  onChange={(e) => {
+                    changeFrame(e.target.value)
+                    logActivity(`Changed Framerate to ${e.target.value} fps for ${currentCam.current}`)
+                  }
+                  }
+
+                  // Add your onChange handler and value prop here
+                  className="bg-gray-700 border border-gray-600 text-white text-xs rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2"
+                >
+                  <option value="" disabled>Select Framerate</option>
+                  {(() => {
+                    const options = [];
+                    for (let i = minFrame; i <= maxFrame; i++) {
+                      if (i % 5 == 0)
+                        options.push(<option key={i} value={i}>{`${i} fps`}</option>);
+                    }
+                    return options;
+                  })()}
+                </select>
+              </div>
+            )}
+            {/* END: Framerate Dropdown ADDED */}
+
+
+            {/* Toggle Settings (Backlight, Exposure, etc.) */}
+            {[
+              { state: backLightComp, setState: setBackLight, changeFn: changeBacklight, label: 'Backlight', options: ['OFF', 'ON'] },
+              { state: exposure, setState: setExposure, changeFn: changeExposure, label: 'Exposure', options: ['AUTO', 'MANUAL'] },
+              { state: focus, setState: setFocus, changeFn: changeFocus, label: 'Focus', options: ['AUTO', 'MANUAL'] },
+              { state: irCutFilter, setState: setIrCutFilter, changeFn: changeIRFilter, label: 'IR Filter', options: ['AUTO', 'MANUAL'] },
+              { state: wideDynamicRange, setState: setDynamicRange, changeFn: changeDynamicRange, label: 'Dynamic Range', options: ['OFF', 'ON'] },
+              { state: whiteBalance, setState: setWhiteBalance, changeFn: changeWhitBalance, label: 'White Balance', options: ['AUTO', 'MANUAL'] },
+            ].map(setting => setting.state !== false && ( // Render only if state is not initial 'false'
+              <div key={setting.label}>
+                <label className="block mb-1 text-xs font-medium text-white">{setting.label}</label>
+                <ul className="grid w-full grid-cols-2 gap-2"> {/* Simple 2-column layout */}
+                  {setting.options.map(option => (
+                    <li key={option}>
+                      <input type="radio" id={`${setting.label}-${option}`} name={setting.label} value={option} className="hidden peer" checked={setting.state === option} onChange={() => { setting.setState(option); setting.changeFn(option); logActivity(` Changed ${setting.label} for camera ${currentCam.current}`) }} />
+                      <label htmlFor={`${setting.label}-${option}`} className="inline-flex items-center justify-center w-full p-1 text-gray-400 bg-gray-700 border border-gray-600 rounded-lg cursor-pointer peer-checked:border-blue-600 peer-checked:text-blue-500 hover:text-gray-300 hover:bg-gray-600 text-xs">
+                        {option}
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+
+            {/* Message if no camera selected or settings not loaded */}
+            {currentCam.current === "NONE" && <p className="text-center text-xs text-gray-500 mt-4">Select a camera in fullscreen to view/edit Image Settings.</p>}
+            {currentCam.current !== "NONE" && brightness === false && <p className="text-center text-xs text-gray-500 mt-4">Loading image settings...</p> /* Basic loading indicator */}
+
+          </div>
+        ) : (
+          <div className="h-full space-y-4 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 200px)' }}>
+            <h3 className="text-center text-base font-semibold text-gray-400 mb-3">PTZ Controls</h3>
+            {/* Directional Pad */}
+            <div className="grid grid-cols-3 gap-1 justify-items-center w-4/5 mx-auto">
+              {/* Row 1 */}
+              <button title="Up-Left (Q)" onMouseDown={continuePtzUpLeft} onMouseUp={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform -rotate-45" /></button>
+              <button title="Up (W)" onMouseDown={continuePtzUp} onMouseUp={ptzStop} onMouseLeave={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp /></button>
+              <button title="Up-Right (E)" onMouseDown={continuePtzUpRight} onMouseUp={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform rotate-45" /></button>
+              {/* Row 2 */}
+              <button title="Left (A)" onMouseDown={continuePtzLeft} onMouseUp={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowLeft /></button>
+              <button title="Go Home" onClick={gotoHomePosition} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaDotCircle /></button>
+              <button title="Right (D)" onMouseDown={continuePtzRight} onMouseUp={ptzStop} onMouseLeave={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowRight /></button>
+              {/* Row 3 */}
+              <button title="Down-Left (Z)" onMouseDown={continuePtzDownLeft} onMouseUp={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform rotate-45" /></button>
+              <button title="Down (S)" onMouseDown={continuePtzDown} onMouseUp={ptzStop} onMouseLeave={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown /></button>
+              <button title="Down-Right (C)" onMouseDown={continuePtzDownRight} onMouseUp={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform -rotate-45" /></button>
+            </div>
+
+            {/* Zoom Controls */}
+            <div className="flex justify-between items-center text-sm text-white px-2">
+              <button title="Zoom In (PageUp)" onMouseDown={continuePtzZoomIn} onMouseUp={(e) => ptzStop} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
+              <span>Zoom</span>
+              <button title="Zoom Out (PageDown)" onMouseDown={continuePtzZoomOut} onMouseUp={(e) => ptzStop} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
+            </div>
+
+            {/* Focus Controls */}
+            <div className="flex justify-between items-center text-sm text-white px-2">
+              <button title="Focus Near (Home)" onClick={decreaseFocus} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
+              <span>Focus</span>
+              <button title="Focus Far (End)" onClick={increaseFocus} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
+            </div>
+
+            {/* Iris Controls */}
+            <div className="flex justify-between items-center text-sm text-white px-2">
+              <button title="Iris Open (Delete)" onClick={increaseIris} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
+              <span>Iris</span>
+              <button title="Iris Close (Insert)" onClick={decreaseIris} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
+            </div>
+
+            {/* Set Home Position */}
+            <div className="px-2">
+              <button onClick={setHomePosition} title="Set Current Position as Home" className="w-full text-center text-sm py-1 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                Set Home Position
+              </button>
+            </div>
+
+            {/* Go to Preset */}
+            <div className="px-2">
+              <label htmlFor="preset-select" className="block mb-1 text-sm font-medium text-white">
+                Go to Preset
+              </label>
+              <div className="flex items-center space-x-2">
+                <select
+                  id="preset-select"
+                  onChange={(e) => setSelectedPreset(e.target.value)}
+                  className="block w-full text-sm py-1 pl-2 pr-8 border border-gray-500 rounded bg-gray-600 text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">Select preset...</option>
+                  {presets.length &&
+                    // The list of presets would be dynamically rendered here after fetching, e.g.:
+                    presets.map(p => <option key={p.token} value={p.token}>{p.name}</option>)
+                  }
+                  {/* <option value="preset1_token">Preset 1 (Lobby)</option>
+                  <option value="preset2_token">Preset 2 (Stage)</option>
+                  <option value="preset3_token">Preset 3 (Audience)</option> */}
+                </select>
+                <button
+                  onClick={handleGoToPreset}
+                  title="Go to selected preset"
+                  className="flex-shrink-0 text-center text-sm py-1 px-4 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  Go
+                </button>
+              </div>
+            </div>
+
+
+
+            {/* Set New Preset */}
+            <div className="px-2">
+              <label htmlFor="new-preset-name" className="block mb-1 text-sm font-medium text-white">
+                Set New Preset
+              </label>
+              <div className="flex items-center space-x-2">
+                <input
+                  type="text"
+                  id="new-preset-name"
+                  placeholder="Enter preset name..."
+                  value={newPreset} onChange={(e) => setNewPreset(e.target.value)}
+                  className="block w-full text-sm py-1 pl-2 border border-gray-500 rounded bg-gray-600 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <button
+                  onClick={handleSetNewPreset}
+                  title="Set current position as a new preset"
+                  className="flex-shrink-0 text-center text-sm py-1 px-4 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  Set
+                </button>
+              </div>
+            </div>
+
+            {/* Tours */}
+            <div className="px-2">
+              <label className="block mb-1 text-sm font-medium text-white">
+                Select Tour Presets
+              </label>
+              {/* Checklist container replacing the select element */}
+              <div
+                id="tour-preset-checklist"
+                className="block w-full h-24 p-2 border border-gray-500 rounded bg-gray-600 text-white overflow-y-auto"
+              >
+                {presets.length ? (
+                  presets.map((p) => (
+                    <div key={p.token}>
+                      <label className="flex items-center space-x-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          value={p.token}
+                          // checked={selectedPresets.includes(p.token)}
+                          onChange={(e) => {
+                            const { value, checked } = e.target;
+                            setSelectedPresets((prev) =>
+                              checked ? [...prev, value] : prev.filter((token) => token !== value)
+                            );
+                          }}
+                          className="h-4 w-4 rounded border-gray-400 bg-gray-700 text-blue-500 focus:ring-2 focus:ring-blue-500"
+                        />
+                        <span className="text-sm">{p.name}</span>
+                      </label>
+                    </div>
+                  ))
+                ) : (
+                  <span className="text-sm text-gray-400">No presets defined</span>
+                )}
+              </div>
+
+              <div className="mt-2">
+                <label htmlFor="tour-dwell-time" className="block mb-1 text-sm font-medium text-white">
+                  Time Between Presets (s)
+                </label>
+                <input
+                  type="number"
+                  id="tour-dwell-time"
+                  min="1"
+                  placeholder="e.g., 5"
+                  className="block w-full text-sm py-1 pl-2 border border-gray-500 rounded bg-gray-600 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              {/* <div className="mt-2">
+                <label htmlFor="tour-speed" className="block mb-1 text-sm font-medium text-white">
+                  Tour Speed (0.1 to 1.0)
+                </label>
+                <input
+                  type="number"
+                  id="tour-speed"
+                  min="0.1"
+                  max="1.0"
+                  step="0.1"
+                  placeholder="e.g., 0.5"
+                  className="block w-full text-sm py-1 pl-2 border border-gray-500 rounded bg-gray-600 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div> */}
+
+              <button
+                onClick={startTour}
+                title="Start tour with selected presets"
+                className="w-full mt-2 text-center text-sm py-1 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                Start Tour
+              </button>
+            </div>
+
+            <div>
+              <label htmlFor="zoom-speed-range" className="block mb-1 text-xs font-medium text-white">Zoom Speed ({(zoomSpeed * 100).toFixed(2)}%)</label>
+              <input id="zoom-speed-range" type="range" min="0" max="1" step={0.05} value={zoomSpeed} onChange={(e) => {
+                changeZoomSpeed(Number(e.target.value)); setZoomSpeed(Number(e.target.value))
+              }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
+            </div>
+            <div>
+              <label htmlFor="pan-speed-range" className="block mb-1 text-xs font-medium text-white">Pan Speed ({(panSpeed * 100).toFixed(2)}%)</label>
+              <input id="pan-speed-range" type="range" min="0" max="1" step={0.05} value={panSpeed} onChange={(e) => {
+                changePanSpeed(Number(e.target.value)); setPanSpeed(Number(e.target.value))
+              }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
+            </div>
+            <div>
+              <label htmlFor="tilt-speed-range" className="block mb-1 text-xs font-medium text-white">Tilt Speed ({(tiltSpeed * 100).toFixed(2)}%)</label>
+              <input id="tilt-speed-range" type="range" min="0" max="1" step={0.05} value={tiltSpeed} onChange={(e) => {
+                changeTiltSpeed(Number(e.target.value)); setTiltSpeed(Number(e.target.value))
+              }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
+            </div>
+            {/* Message if no camera selected */}
+            {currentCam.current === "NONE" && <p className="text-center text-xs text-gray-500 mt-4">Select a camera in fullscreen to use PTZ controls.</p>}
+          </div>
+        )}
+        {/* <button
+          //  onClick={() => { setPtzActive(current => !current) }}
+          type="button"
+          id="ptz-close"
+          onClick={() => {
+            setPtzActive((current) => !current);
+          }}
+          data-drawer-hide="drawer-right"
+          aria-controls="drawer-right"
+          className=" text-gray-400 bg-transparent rounded-lg text-xs w-8 h-8 absolute top-2.5 end-2.5 inline-flex items-center justify-center hover:bg-gray-600 hover:text-blue-500"
+        >
+          <svg
+            className="w-3 h-3"
+            aria-hidden="true"
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 14 14"
+          >
+            <path
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="m1 1 6 6m0 0 6 6M7 7l6-6M7 7l-6 6"
+            />
+          </svg>
+          <span className="sr-only">Close menu</span>
+        </button> */}
+      </div>
+      {/* <aside id="logo-sidebar" className="fixed left-0 z-0 w-60 h-screen transition-transform -translate-x-full border-r sm:translate-x-0 bg-gray-900 border-gray-900" aria-label="Sidebar">
+        <div className="h-full px-3 pb-4 overflow-y-auto bg-gray-900">
+          <ul className="space-y-2 font-medium mt-2">
+            {
+              cameraList.map(camera => {
+                return (
+                  <li>
+                    <a href="#" className="flex items-center p-2 rounded-lg text-white hover:bg-gray-800">
+                      <FaVideo />
+                      <span onClick={(event) => addVideo(event)} className="w-full ml-3">{camera}</span>
+                    </a>
+                  </li>
+                )
+              })
+            }
+          </ul>
+        </div>
+      </aside> */}
+      <div
+        id="vid-box"
+        // style={{
+        //   backgroundColor: darkMode != "false" ? "#202124" : "#ffffff",
+        // }}
+        className={
+          "max-h-screen overflow-hidden" +
+          (darkMode != "false" ? " bg-gray-800" : " bg-gray-300") +
+          (isActive ? " sm:ml-64" : " ") +
+          (ptzActive ? " sm:mr-64" : " ")
+        }
+      >
+        <div className="rounded-lg border-gray-700">
+          <div className={`${layout | layout1 | layout2 ? (removeGrid ? "flexing" : "layout-wrapper") : "flexing"}`}>
+            {/* <VideoMatrix grid = {grid} setGrid = {setGrid}/> */}
+            {(() => {
+              let list = [];
+              for (let i = 0; i < 225; i++) {
+                // if (layout && i > 20) break;
+                list.push(
+                  <div
+                    id={"vid-div-" + i}
+                    onDoubleClick={(e) => {
+                      setRemoveGrid(true)
+                      fullscreen(e);
+                      videoSource();
+                    }}
+                    className={layout && i <= 11 ? `item-${i + 1} vid-div` : layout1 && i <= 20 ? `_2item-${i + 1} vid-div` : layout2 && i <= 13 ? `_3item-${i + 1} vid-div` :
+                      "vid-div" + (layout && i > 11 ? ' hidden' : '') + (layout1 && i > 20 ? ' hidden' : '') + (layout2 && i > 13 ? ' hidden' : '') +
+                      (grid == 0
+                        ? i <= 0
+                          ? " fb-100 "
+                          : " hidden"
+                        : grid == 1
+                          ? i <= 3
+                            ? " fb-50"
+                            : " hidden"
+                          : grid == 2
+                            ? i <= 8
+                              ? " fb-33"
+                              : " hidden"
+                            : grid == 3
+                              ? i <= 15
+                                ? " fb-25"
+                                : " hidden"
+                              : grid == 4
+                                ? i <= 24
+                                  ? " fb-20"
+                                  : " hidden"
+                                : grid == 5
+                                  ? i <= 35
+                                    ? " fb-16"
+                                    : " hidden"
+                                  : grid == 6
+                                    ? i <= 48
+                                      ? " fb-14"
+                                      : " hidden"
+                                    : grid == 7
+                                      ? i <= 63
+                                        ? " fb-12"
+                                        : " hidden"
+                                      : grid == 8
+                                        ? i <= 80
+                                          ? " fb-11"
+                                          : " hidden"
+                                        : grid == 9
+                                          ? i <= 99
+                                            ? " fb-10"
+                                            : " hidden"
+                                          : grid == 14
+                                            ? i <= 224
+                                              ? " fb-5"
+                                              : " hidden"
+                                            : " hidden") + (selectedIndex === i ? " selected" : "")
+                    }
+                  >
+                    <div
+                      className={
+                        "remover flex justify-between h-min w-full text-xs text-white z-90 bg-gray-900"
+                      }
+                    >
+                      <div>
+                        <button
+                          className="cursor-pointer ml-1 mt-1 text-xs hover:text-blue-400"
+                          onClick={() => snapshot(i)}
+                        >
+                          <FontAwesomeIcon className="mr-2" icon={faCamera} />
+                        </button>
+                        <button onClick={() => reloadVideo(i)}>
+                          <FontAwesomeIcon
+                            className="cursor-pointer mr-2 hover:text-blue-400"
+                            icon={faRefresh}
+                          />
+                        </button>
+                        {startStopRecording[i] ? (
+                          <button onClick={() => startRecording(i)}>
+                            <FontAwesomeIcon
+                              className="cursor-pointer mr-2 hover:text-blue-400"
+                              icon={faRecordVinyl}
+                            />
+                          </button>
+                        ) : (
+                          <button onClick={() => stopRecording(i)}>
+                            <FontAwesomeIcon
+                              className="cursor-pointer mr-2 text-red-500"
+                              icon={faRecordVinyl}
+                              beatFade
+                            />
+                          </button>
+                        )}
+                        <button onClick={() => handleInstant(i)}>
+                          <FontAwesomeIcon
+                            className="cursor-pointer mr-2 hover:text-blue-400"
+                            icon={faBolt}
+                          />
+                        </button>
+                        <button onClick={() => videoRotate(i)}>
+                          <FontAwesomeIcon
+                            className="cursor-pointer mr-2 hover:text-blue-400"
+                            icon={faRotateRight}
+                          />
+                        </button>
+                      </div>
+                      <span className="flex">
+
+                        <div
+                          onClick={(e) => {
+                            currentCam.current = e.target.innerText;
+                            videoSource();
+                          }}
+                          className="cursor-pointer ml-1 mt-1 text-xs"
+                          id={"cen-" + i}
+                        ></div>
+                        <div
+                          className="cursor-pointer ml-1 mt-1 text-xs"
+                          id={"id-" + i}
+                        ></div>
+                      </span>
+                      <button onClick={() => removeVideo(i)}>
+                        <FontAwesomeIcon
+                          className="cursor-pointer mr-2 hover:text-red-500"
+                          icon={faRectangleXmark}
+                        />
+                      </button>
+                    </div>
+                    <video playsInline
+                      onEnded={(e) => {
+                        checkwait(e);
+                      }}
+                      onWaiting={(e) => {
+                        checkwait(e);
+                      }}
+                      onPlaying={(e) => {
+                        checkplay(e);
+                      }}
+                      onStalled={(e) => {
+                        checkwait(e);
+                      }}
+                      onSuspend={(e) => {
+                        checkwait(e);
+                      }}
+                      muted
+                      onError={(e) => {
+                        e.preventDefault();
+                      }}
+                      draggable="true"
+                      onDragStart={(ev) => dragStartHandleVideo(ev)}
+                      onDragOver={(ev) => dragOverHandler(ev)}
+                      onDrop={(ev) => {
+                        dropHandler(ev);
+                      }}
+                      autoPlay
+                      id={"hls-" + i}
+                      poster={
+                        process.env.PUBLIC_URL +
+                        (darkMode != "false"
+                          ? "dark-load.jpeg"
+                          : "vid-load.png")
+                      }
+                      style={{ transformOrigin: "center center" }}
+                      ref={(el) => (videoRotateRef.current[i] = el)}
+                      className="vid z-10"
+                    ></video>
+                  </div>
+                );
+              }
+              return list;
+            })()}
+            <div
+              id={"vid-div-full"}
+              onDoubleClick={(e) => {
+                resetZoom();
+                if (zoomEnabled.current) toggleZoom();
+                setRemoveGrid(false);
+                fullscreen(e);
+              }}
+              onMouseDown={(e) => startDragging(e)}
+              onMouseMove={(e) => drag(e)}
+              onMouseUp={(e) => stopDragging(e)}
+              className="vid-div hidden"
+              ref={container}
+              style={{ position: "relative" }}
+            >
+              <div ref={selectionBox} id='selection-box' className="z-[81]"></div>
+              <div
+                className={
+                  "remover flex justify-between h-min w-full text-xs text-white bg-gray-900"
+                }
+              >
+                <div>
+                  <button
+                    className="ml-1 mt-1 text-xs"
+                    onClick={() => snapshot(225)}
+                  >
+                    <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faCamera} />
+                  </button>
+                  <button onClick={() => reloadVideo(225)}>
+                    <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faRefresh} />
+                  </button>
+                  {startStopRecording[225] ? (
+                    <button onClick={() => startRecording(225)}>
+                      <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faRecordVinyl} />
+                    </button>
+                  ) : (
+                    <button onClick={() => stopRecording(225)}>
+                      <FontAwesomeIcon
+                        className="mr-2 text-red-500"
+                        icon={faRecordVinyl}
+                      />
+                    </button>
+                  )}
+                  <button onClick={() => handleInstant(225)}>
+                    <FontAwesomeIcon
+                      className="cursor-pointer mr-2 hover:text-blue-400"
+                      icon={faBolt}
+                    />
+                  </button>
+                  {
+                    zoomState ?
+                      <button className="mr-2 cursor-pointer text-red-400" onClick={() => resetZoom()}>
+                        <FontAwesomeIcon className="mr-2 cursor-pointer text-blue-400" icon={faSearchMinus} />
+                      </button> :
+                      <button id="toggle-zoom" className="mr-2 cursor-pointer hover:text-blue-400" onClick={() => toggleZoom()}>
+                        <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faSearchPlus} />
+                      </button>
+                  }
+                </div>
+
+                <span className="flex">
+
+                  <div
+                    onClick={(e) => {
+                      currentCam.current = e.target.innerText;
+                      videoSource();
+                    }}
+                    className="ml-1 mt-1 text-xs"
+                    id={"cen-225"}
+                  ></div>
+                  <div
+                    className="ml-1 mt-1 text-xs"
+                    id={"id-225"}
+                  ></div>
+                </span>
+                <button onClick={(e) => {
+                  resetZoom();
+                  if (zoomEnabled.current) toggleZoom();
+                  setRemoveGrid(false)
+                  exitfull()
+                }
+                }>
+                  <FontAwesomeIcon className="mr-2" icon={faRectangleXmark} />
+                </button>
+              </div>
+              <video playsInline
+                onWheel={(e) => {
+                  scrollZoom(e);
+                }}
+                onClick={(e) => {
+                  if (!zoomEnabled.current)
+                    clickToMove(e);
+                }}
+                onEnded={(e) => {
+                  checkwait(e);
+                }}
+                onWaiting={(e) => {
+                  checkwait(e);
+                }}
+                onPlaying={(e) => {
+                  checkplay(e);
+                }}
+                onStalled={(e) => {
+                  checkwait(e);
+                }}
+                onSuspend={(e) => {
+                  checkwait(e);
+                }}
+                muted
+                onError={(e) => {
+                  e.preventDefault();
+                }}
+                autoPlay
+                id={"hls-225"}
+                poster={
+                  process.env.PUBLIC_URL +
+                  (darkMode != "false" ? "dark-load.jpeg" : "vid-load.png")
+                }
+                className="vid-full ml-auto mr-auto z-[80]"
+                ref={bigVideo}
+                style={{ position: "relative" }}
+              ></video>
+            </div>
+            <VideoRotateModal
+              showRotate={showVideoRotate}
+              refer={[...videoRotateRef.current]}
+              video={videoRotated.current}
+              onClose={handleVideoRotateClose}
+            />
+            <RotateModal
+              showRotate={showRotate}
+              setRotate={setRotate}
+              onClose={handleRotateClose}
+            />
+            <SnapModal
+              dataUrl={dataUrl.current}
+              showSnap={showSnap}
+              onClose={handleSnapClose}
+            />
+            <MotionDetectionModal
+              motionVideo={motionVideoRef}
+              video={videoURL}
+              showMotion={showMotion}
+              onClose={handleMotionClose}
+            />
+            <InstantModal
+              snap={showSnap}
+              showSnap={setShowSnap}
+              showInstant={showInstant}
+              onClose={handleInstantClose}
+            />
+          </div>
+        </div>
+      </div >
+    </>
+  );
+}

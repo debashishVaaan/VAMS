@@ -1,0 +1,258 @@
+.report-users-page {
+  font-family: Arial, sans-serif;
+  background: #f0f2f5;
+  height: 100vh;
+  overflow-x: hidden;
+  padding-bottom: 20px;
+}
+
+.reportwall {
+  background-image: url("../Footer/footerImg.jpg");
+
+}
+
+.report-users-header-title {
+  font-size: 1.3rem;
+  /* Reduced font size from 1.5rem */
+  color: white;
+  text-align: center;
+}
+
+.report-users-fl-table thead th,
+.report-users-fl-table tbody td {
+  text-align: center;
+  /* Center-align text */
+  padding: 15px;
+  border-bottom: 2px solid #e0e0e0;
+  width: 20%;
+  /* Set consistent width for each column */
+}
+
+
+.report-users-fl-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  flex: 1;
+}
+
+.report-users-fl-table thead th {
+  background: #31708f;
+  color: white;
+}
+
+.report-users-fl-table tbody td {
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.report-users-fl-table tbody tr:nth-child(even) {
+  background-color: #f9f9f9;
+}
+
+.report-users-fl-table tbody tr:hover {
+  background-color: #eaeaea;
+}
+
+
+header.bg-white.shadow {
+  background: #31708f;
+  color: white;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+header.bg-white.shadow .text-gray-900 {
+  color: white;
+}
+
+header .px-4.py-6 {
+  padding: 20px;
+}
+
+@media (max-width: 1200px) {
+  .report-users-header-title {
+    font-size: 2rem;
+  }
+
+  .report-users-table-wrapper {
+    margin: 20px;
+    overflow-x: auto;
+  }
+
+}
+
+@media (max-width: 768px) {
+  .report-users-header-title {
+    font-size: 1.5rem;
+  }
+
+  .report-users-fl-table thead {
+    display: none;
+  }
+
+  .report-users-fl-table,
+  .report-users-fl-table tbody,
+  .report-users-fl-table tr,
+  .report-users-fl-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .report-users-fl-table tr {
+    margin-bottom: 15px;
+  }
+
+  .report-users-fl-table td {
+    text-align: right;
+    padding-left: 50%;
+    position: relative;
+  }
+
+  .report-users-fl-table td::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    width: 50%;
+    padding-left: 10px;
+    font-weight: bold;
+  }
+
+
+}
+
+@media (max-width: 480px) {
+  .report-users-header-title {
+    font-size: 1.2rem;
+  }
+
+  .report-users-fl-table td {
+    padding: 10px;
+  }
+
+
+}
+
+.report-users-fl-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.report-users-fl-table tbody tr:nth-child(even) {
+  background-color: #f9f9f9;
+}
+
+.report-users-fl-table tbody tr:hover {
+  background-color: #eaeaea;
+}
+
+.report-users-td .fa {
+  font-size: 18px;
+}
+
+.report-users-pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-top: 20px;
+}
+
+.report-users-pagination-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.report-users-pagination-item {
+  background-color: #31708f;
+  color: white;
+  border: none;
+  padding: 5px 5px;
+  margin: 0 5px;
+  cursor: pointer;
+  border-radius: 5px;
+  transition: background 0.3s, transform 0.3s;
+}
+
+.report-users-pagination-item:hover {
+  background-color: #25586b;
+  transform: scale(1.05);
+}
+
+.report-users-pagination-item.active {
+  background-color: #28a745;
+  color: white;
+}
+
+.report-users-pagination-item.disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+@media (max-width: 768px) {
+  .report-users-pagination-item {
+    padding: 8px 10px;
+    margin: 0 3px;
+  }
+}
+
+.generate-pdf-button {
+  background-color: #4CAF50;
+  /* Green background */
+  border: none;
+  color: white;
+  padding: 10px 24px;
+  text-align: center;
+  text-decoration: none;
+  display: inline-block;
+  font-size: 16px;
+  margin: 4px 2px;
+  cursor: pointer;
+  border-radius: 5px;
+  transition: background-color 0.3s ease;
+}
+
+.generate-pdf-button:hover {
+  background-color: #45a049;
+  /* Darker green on hover */
+}
+
+.generate-pdf-button:disabled {
+  background-color: #ccc;
+  /* Grey background when disabled */
+  cursor: not-allowed;
+  /* Disabled cursor */
+}
+
+.date-picker-container {
+  display: inline-block;
+  margin-right: 10px;
+  /* Add this to the Start Date container */
+}
+
+.date-picker-container:last-child {
+  margin-right: 0;
+  /* Ensures there's no extra margin after the End Date */
+}
+
+
+.react-datepicker-popper {
+  z-index: 20 !important;
+  /* Ensure the date picker itself is above other elements */
+}
+
+
+.footer-text {
+  text-align: center;
+  margin-top: 50px;
+  font-size: 14px;
+  color: gray;
+}
+
+.report-users-fl-table th,
+.report-users-fl-table td {
+  padding: 10px;
+  text-align: left;
+  border: 1px solid #ddd;
+  /* Border around each cell */
+}

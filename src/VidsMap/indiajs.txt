@@ -1,0 +1,662 @@
+
+
+
+//..................................Below Here Default, Dark SATELLITE MODE FIXED...................
+
+// import React, { useEffect, useState } from 'react';
+// import mapboxgl from 'mapbox-gl';
+// import axios from 'axios';
+// import 'mapbox-gl/dist/mapbox-gl.css';
+// import './India.css';
+
+// function India() {
+    
+//     const apiUrl = localStorage.getItem('api');
+//     const [clsname, setClsname] = useState('fa fa-ell mapboxgl-ctrl mapboxgl-ctrl-group-button');
+//     const [bell, setBell] = useState(false);
+//     const [mapStyle, setMapStyle] = useState('mapbox://styles/mapbox/streets-v12'); // Initial style
+
+//     function handleBell() {
+//         setBell(!bell);
+//         setClsname(() => bell ? 'fa fa-bell mapboxgl-ctrl mapboxgl-ctrl-group-button' : 'fa fa-bell-slash mapboxgl-ctrl mapboxgl-ctrl-group-button');
+//     }
+
+//     function handleChangeStyle(event) {
+//         setMapStyle(event.target.value);
+//     }
+
+//     class HelloWorldControl {
+//         onAdd(map) {
+//             this._map = map;
+//             this._container = document.createElement('button');
+//             this._container.addEventListener('click', () => {
+//                 handleBell();
+//             });
+//             this._container.className = clsname;
+//             return this._container;
+//         }
+
+//         onRemove() {
+//             this._container.parentNode.removeChild(this._container);
+//             this._map = undefined;
+//         }
+//     }
+
+//     let markerList = [];
+//     let incidcount = 0;
+//     let size = 0;
+//     let counter = 1;
+//     let geojson;
+//     let result1;
+//     let result2;
+//     let geo;
+//     let click = 0;
+
+//     useEffect(() => {
+//         mapboxgl.accessToken = 'pk.eyJ1IjoiaGltYW5zaHVnYXJnMTIzIiwiYSI6ImNsZjlrNDJuaDJncHQ0MnBqcXo4NGY4YmMifQ.T_6vLfl8EKQHLAvbugfiQg';
+//         const map = new mapboxgl.Map({
+//             container: 'map',
+//             center: [88.3639, 22.5726],
+//             zoom: 11,
+//             style: mapStyle 
+//         });
+
+//         map.addControl(new mapboxgl.NavigationControl());
+//         map.addControl(new mapboxgl.FullscreenControl({ container: document.querySelector('map') }));
+//         map.addControl(new HelloWorldControl());
+//         map.addControl(new mapboxgl.GeolocateControl({
+//             positionOptions: {
+//                 enableHighAccuracy: true
+//             },
+//             trackUserLocation: true,
+//             showAccuracyCircle: true
+//         }));
+
+//         function draw() {
+//             click++;
+//             if (markerList) {
+//                 for (let i = markerList.length - 1; i >= 0; i--) {
+//                     markerList[i].remove();
+//                 }
+//             }
+//             for (let i = 1; i <= incidcount; i++) {
+//                 if (map.hasImage(`pulsing-dot-${i}`)) map.removeImage(`pulsing-dot-${i}`);
+//             }
+//         }
+
+//         function show() {
+//             click++;
+//             size = 200;
+//             counter = 1;
+//             for (const features of geo) {
+//                 const pulsingDot = {
+//                     width: size,
+//                     height: size,
+//                     data: new Uint8Array(size * size * 4),
+//                     onAdd: function () {
+//                         const canvas = document.createElement('canvas');
+//                         canvas.width = this.width;
+//                         canvas.height = this.height;
+//                         this.context = canvas.getContext('2d');
+
+//                         const el = document.createElement('div');
+//                         canvas.className = 'mark-alert marker';
+
+//                         const newMarker = new mapboxgl.Marker(canvas)
+//                             .setLngLat([features.longitude, features.latitude])
+//                             .setPopup(
+//                                 new mapboxgl.Popup({ offset: 1 })
+//                                     .setHTML(`<h3>${features.device_name}</h3><p>${features.ip_address}</p>`)
+//                             )
+//                             .addTo(map);
+
+//                         markerList.push(newMarker);
+//                     },
+//                     render: function () {
+//                         const duration = 1000;
+//                         const t = (performance.now() % duration) / duration;
+
+//                         const radius = (size / 2) * 0.05;
+//                         const outerRadius = (size / 2) * 0.2 * t + radius;
+//                         const context = this.context;
+
+//                         context.clearRect(0, 0, this.width, this.height);
+//                         context.beginPath();
+//                         context.arc(this.width / 2, this.height / 2, outerRadius, 0, Math.PI * 2);
+//                         context.fillStyle = `rgba(255, 20, 20, ${1 - t})`;
+//                         context.fill();
+
+//                         context.beginPath();
+//                         context.arc(this.width / 2, this.height / 2, radius, 0, Math.PI * 2);
+//                         context.fillStyle = 'rgba(0, 0, 0, 0)';
+//                         context.strokeStyle = 'white';
+//                         context.lineWidth = 2 + 4 * (1 - t);
+//                         context.fill();
+//                         context.stroke();
+
+//                         this.data = context.getImageData(0, 0, this.width, this.height).data;
+//                         map.triggerRepaint();
+//                         return true;
+//                     }
+//                 };
+
+//                 const imageName = `pulsing-dot-${counter}`;
+//                 const imageId = `image-${click}-${counter}-id`;
+//                 map.addImage(imageName, pulsingDot, { pixelRatio: 2 });
+
+//                 map.addSource(imageId, {
+//                     'type': 'geojson',
+//                     'data': {
+//                         'type': 'FeatureCollection',
+//                         'features': [
+//                             {
+//                                 'type': 'Feature',
+//                                 'geometry': {
+//                                     'type': 'Point',
+//                                     'coordinates': [features.longitude, features.latitude]
+//                                 }
+//                             }
+//                         ]
+//                     }
+//                 });
+
+//                 counter++;
+//                 incidcount = counter;
+//             }
+//         }
+
+//         try {
+//             document.getElementById('remove').addEventListener('click', draw);
+//             document.getElementById('show').addEventListener('click', show);
+//         } catch (err) {
+//             console.log(err);
+//         }
+
+//         axios.get(apiUrl + `vids/`).then(res => {
+//             geojson = res.data;
+
+//             let totalLat = 0;
+//             let totalLng = 0;
+//             const count = geojson.length;
+
+//             for (const feature of geojson) {
+//                 const el = document.createElement('div');
+//                 el.className = 'mark';
+//                 el.style.backgroundSize = '100%';
+//                 new mapboxgl.Marker(el)
+//                     .setLngLat([feature.longitude, feature.latitude])
+//                     .setPopup(
+//                         new mapboxgl.Popup({ offset: 25 })
+//                             .setHTML(`<h3>${feature.device_name}</h3><p>${feature.ip_address}</p>`)
+//                     )
+//                     .addTo(map);
+
+//                 totalLat += feature.latitude;
+//                 totalLng += feature.longitude;
+//             }
+
+//             const meanLat = totalLat / count;
+//             const meanLng = totalLng / count;
+
+//             map.flyTo({
+//                 center: [meanLng, meanLat],
+//                 zoom: 9,
+//                 essential: true
+//             });
+
+//             axios.get(apiUrl + `incidents/`).then(resp => {
+//                 result1 = geojson;
+//                 result2 = resp.data;
+//                 geo = result1.filter(o1 => result2.some(o2 => o1.device_name === o2.device_name));
+
+//                 size = 200;
+//                 counter = 1;
+//                 for (const features of geo) {
+//                     const pulsingDot = {
+//                         width: size,
+//                         height: size,
+//                         data: new Uint8Array(size * size * 4),
+//                         onAdd: function () {
+//                             const canvas = document.createElement('canvas');
+//                             canvas.width = this.width;
+//                             canvas.height = this.height;
+//                             this.context = canvas.getContext('2d');
+
+//                             const el = document.createElement('div');
+//                             canvas.className = 'mark-alert marker';
+
+//                             const newMarker = new mapboxgl.Marker(canvas)
+//                                 .setLngLat([features.longitude, features.latitude])
+//                                 .setPopup(
+//                                     new mapboxgl.Popup({ offset: 1 })
+//                                         .setHTML(`<h3>${features.device_name}</h3>`)
+//                                     )
+//                                     .addTo(map);
+    
+//                                 markerList.push(newMarker);
+//                             },
+//                             render: function () {
+//                                 const duration = 1000;
+//                                 const t = (performance.now() % duration) / duration;
+    
+//                                 const radius = (size / 2) * 0.05;
+//                                 const outerRadius = (size / 2) * 0.2 * t + radius;
+//                                 const context = this.context;
+    
+//                                 context.clearRect(0, 0, this.width, this.height);
+//                                 context.beginPath();
+//                                 context.arc(this.width / 2, this.height / 2, outerRadius, 0, Math.PI * 2);
+//                                 context.fillStyle = `rgba(255, 20, 20, ${1 - t})`;
+//                                 context.fill();
+    
+//                                 context.beginPath();
+//                                 context.arc(this.width / 2, this.height / 2, radius, 0, Math.PI * 2);
+//                                 context.fillStyle = 'rgba(0, 0, 0, 0)';
+//                                 context.strokeStyle = 'white';
+//                                 context.lineWidth = 2 + 4 * (1 - t);
+//                                 context.fill();
+//                                 context.stroke();
+    
+//                                 this.data = context.getImageData(0, 0, this.width, this.height).data;
+//                                 map.triggerRepaint();
+//                                 return true;
+//                             }
+//                         };
+    
+//                         const imageName = `pulsing-dot-${counter}`;
+//                         const imageId = `image-${counter}-id`;
+    
+//                         map.addImage(imageName, pulsingDot, { pixelRatio: 2 });
+    
+//                         map.addSource(imageId, {
+//                             'type': 'geojson',
+//                             'data': {
+//                                 'type': 'FeatureCollection',
+//                                 'features': [
+//                                     {
+//                                         'type': 'Feature',
+//                                         'geometry': {
+//                                             'type': 'Point',
+//                                             'coordinates': [features.longitude, features.latitude]
+//                                         }
+//                                     }
+//                                 ]
+//                             }
+//                         });
+    
+//                         counter++;
+//                         incidcount = counter;
+//                     }
+//                 }).catch(error => {
+//                     console.log(error);
+//                 });
+//             }).catch(err => {
+//                 console.log(err);
+//             });
+//         }, [mapStyle]); 
+       
+//         return (
+//             <>
+//                 <div id="map-container">
+//                     <div id="map" style={{ width: '100%' }}></div>
+//                     <select onChange={handleChangeStyle} className="style-dropdown">
+//                         <option value="mapbox://styles/mapbox/streets-v12">Default</option>
+//                         <option value="mapbox://styles/mapbox/dark-v10">Dark</option>
+//                         <option value="mapbox://styles/ribhus/clxiislhn009401qr7wj6abeo">Satellite</option>
+//                     </select>
+//                 </div>
+//             </>
+//         );
+//     }
+    
+//     export default India;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+//...................................................Below---Code---Updated--And--Deployed....................................................................................................................
+
+
+// import React, { useEffect, useState } from 'react';
+// import mapboxgl from 'mapbox-gl';
+// import axios from 'axios';
+// import 'mapbox-gl/dist/mapbox-gl.css';
+// import './India.css';
+
+// function India() {
+    
+//     const apiUrl = localStorage.getItem('api');
+//     const [clsname, setClsname] = useState('fa fa-ell mapboxgl-ctrl mapboxgl-ctrl-group-button');
+//     const [bell, setBell] = useState(false);
+//     const [mapStyle, setMapStyle] = useState('mapbox://styles/mapbox/streets-v12'); // Initial style
+
+//     function handleBell() {
+//         setBell(!bell);
+//         setClsname(() => bell ? 'fa fa-bell mapboxgl-ctrl mapboxgl-ctrl-group-button' : 'fa fa-bell-slash mapboxgl-ctrl mapboxgl-ctrl-group-button');
+//     }
+
+//     function toggleMapStyle() {
+//         setMapStyle(prevStyle => {
+//             if (prevStyle === 'mapbox://styles/mapbox/streets-v12') {
+//                 return 'mapbox://styles/mapbox/dark-v10';
+//             } else if (prevStyle === 'mapbox://styles/mapbox/dark-v10') {
+//                 return 'mapbox://styles/ribhus/clxiislhn009401qr7wj6abeo';
+//             } else if (prevStyle === 'mapbox://styles/ribhus/clxiislhn009401qr7wj6abeo') {
+//                 return 'mapbox://styles/mapbox/streets-v12';
+//             } else {
+//                 return 'mapbox://styles/mapbox/streets-v12';
+//             }
+//         });
+//     }
+
+//     class HelloWorldControl {
+//         onAdd(map) {
+//             this._map = map;
+//             this._container = document.createElement('button');
+//             this._container.addEventListener('click', () => {
+//                 handleBell();
+//             });
+//             this._container.className = clsname;
+//             return this._container;
+//         }
+
+//         onRemove() {
+//             this._container.parentNode.removeChild(this._container);
+//             this._map = undefined;
+//         }
+//     }
+
+//     let markerList = [];
+//     let incidcount = 0;
+//     let size = 0;
+//     let counter = 1;
+//     let geojson;
+//     let result1;
+//     let result2;
+//     let geo;
+//     let click = 0;
+
+//     useEffect(() => {
+//         mapboxgl.accessToken = 'pk.eyJ1IjoiaGltYW5zaHVnYXJnMTIzIiwiYSI6ImNsZjlrNDJuaDJncHQ0MnBqcXo4NGY4YmMifQ.T_6vLfl8EKQHLAvbugfiQg';
+//         const map = new mapboxgl.Map({
+//             container: 'map',
+//             center: [88.3639, 22.5726],
+//             zoom: 11,
+//             style: mapStyle 
+//         });
+
+//         map.addControl(new mapboxgl.NavigationControl());
+//         map.addControl(new mapboxgl.FullscreenControl({ container: document.querySelector('map') }));
+//         map.addControl(new HelloWorldControl());
+//         map.addControl(new mapboxgl.GeolocateControl({
+//             positionOptions: {
+//                 enableHighAccuracy: true
+//             },
+//             trackUserLocation: true,
+//             showAccuracyCircle: true
+//         }));
+
+//         function draw() {
+//             click++;
+//             if (markerList) {
+//                 for (let i = markerList.length - 1; i >= 0; i--) {
+//                     markerList[i].remove();
+//                 }
+//             }
+//             for (let i = 1; i <= incidcount; i++) {
+//                 if (map.hasImage(`pulsing-dot-${i}`)) map.removeImage(`pulsing-dot-${i}`);
+//             }
+//         }
+
+//         function show() {
+//             click++;
+//             size = 200;
+//             counter = 1;
+//             for (const features of geo) {
+//                 const pulsingDot = {
+//                     width: size,
+//                     height: size,
+//                     data: new Uint8Array(size * size * 4),
+//                     onAdd: function () {
+//                         const canvas = document.createElement('canvas');
+//                         canvas.width = this.width;
+//                         canvas.height = this.height;
+//                         this.context = canvas.getContext('2d');
+
+//                         const el = document.createElement('div');
+//                         canvas.className = 'mark-alert marker';
+
+//                         const newMarker = new mapboxgl.Marker(canvas)
+//                             .setLngLat([features.longitude, features.latitude])
+//                             .setPopup(
+//                                 new mapboxgl.Popup({ offset: 1 })
+//                                     .setHTML(`<h3>${features.device_name}</h3><p>${features.ip_address}</p>`)
+//                             )
+//                             .addTo(map);
+
+//                         markerList.push(newMarker);
+//                     },
+//                     render: function () {
+//                         const duration = 1000;
+//                         const t = (performance.now() % duration) / duration;
+
+//                         const radius = (size / 2) * 0.05;
+//                         const outerRadius = (size / 2) * 0.2 * t + radius;
+//                         const context = this.context;
+
+//                         context.clearRect(0, 0, this.width, this.height);
+//                         context.beginPath();
+//                         context.arc(this.width / 2, this.height / 2, outerRadius, 0, Math.PI * 2);
+//                         context.fillStyle = `rgba(255, 20, 20, ${1 - t})`;
+//                         context.fill();
+
+//                         context.beginPath();
+//                         context.arc(this.width / 2, this.height / 2, radius, 0, Math.PI * 2);
+//                         context.fillStyle = 'rgba(0, 0, 0, 0)';
+//                         context.strokeStyle = 'white';
+//                         context.lineWidth = 2 + 4 * (1 - t);
+//                         context.fill();
+//                         context.stroke();
+
+//                         this.data = context.getImageData(0, 0, this.width, this.height).data;
+//                         map.triggerRepaint();
+//                         return true;
+//                     }
+//                 };
+
+//                 const imageName = `pulsing-dot-${counter}`;
+//                 const imageId = `image-${click}-${counter}-id`;
+//                 map.addImage(imageName, pulsingDot, { pixelRatio: 2 });
+
+//                 map.addSource(imageId, {
+//                     'type': 'geojson',
+//                     'data': {
+//                         'type': 'FeatureCollection',
+//                         'features': [
+//                             {
+//                                 'type': 'Feature',
+//                                 'geometry': {
+//                                     'type': 'Point',
+//                                     'coordinates': [features.longitude, features.latitude]
+//                                 }
+//                             }
+//                         ]
+//                     }
+//                 });
+
+//                 counter++;
+//                 incidcount = counter;
+//             }
+//         }
+
+//         try {
+//             document.getElementById('remove').addEventListener('click', draw);
+//             document.getElementById('show').addEventListener('click', show);
+//         } catch (err) {
+//             console.log(err);
+//         }
+
+//         axios.get(apiUrl + `vids/`).then(res => {
+//             geojson = res.data;
+
+//             let totalLat = 0;
+//             let totalLng = 0;
+//             const count = geojson.length;
+
+//             for (const feature of geojson) {
+//                 const el = document.createElement('div');
+//                 el.className = 'mark';
+//                 el.style.backgroundSize = '100%';
+//                 new mapboxgl.Marker(el)
+//                     .setLngLat([feature.longitude, feature.latitude])
+//                     .setPopup(
+//                         new mapboxgl.Popup({ offset: 25 })
+//                             .setHTML(`<h3>${feature.device_name}</h3><p>${feature.ip_address}</p>`)
+//                     )
+//                     .addTo(map);
+
+//                 totalLat += feature.latitude;
+//                 totalLng += feature.longitude;
+//             }
+
+//             const meanLat = totalLat / count;
+//             const meanLng = totalLng / count;
+
+//             map.flyTo({
+//                 center: [meanLng, meanLat],
+//                 zoom: 9,
+//                 essential: true
+//             });
+
+//             axios.get(apiUrl + `incidents/`).then(resp => {
+//                 result1 = geojson;
+//                 result2 = resp.data;
+//                 geo = result1.filter(o1 => result2.some(o2 => o1.device_name === o2.device_name));
+
+//                 size = 200;
+//                 counter = 1;
+//                 for (const features of geo) {
+//                     const pulsingDot = {
+//                         width: size,
+//                         height: size,
+//                         data: new Uint8Array(size * size * 4),
+//                         onAdd: function () {
+//                             const canvas = document.createElement('canvas');
+//                             canvas.width = this.width;
+//                             canvas.height = this.height;
+//                             this.context = canvas.getContext('2d');
+
+//                             const el = document.createElement('div');
+//                             canvas.className = 'mark-alert marker';
+
+//                             const newMarker = new mapboxgl.Marker(canvas)
+//                                 .setLngLat([features.longitude, features.latitude])
+//                                 .setPopup(
+//                                     new mapboxgl.Popup({ offset: 1 })
+//                                         .setHTML(`<h3>${features.device_name}</h3>`)
+//                                     )
+//                                     .addTo(map);
+    
+//                                 markerList.push(newMarker);
+//                             },
+//                             render: function () {
+//                                 const duration = 1000;
+//                                 const t = (performance.now() % duration) / duration;
+    
+//                                 const radius = (size / 2) * 0.05;
+//                                 const outerRadius = (size / 2) * 0.2 * t + radius;
+//                                 const context = this.context;
+    
+//                                 context.clearRect(0, 0, this.width, this.height);
+//                                 context.beginPath();
+//                                 context.arc(this.width / 2, this.height / 2, outerRadius, 0, Math.PI * 2);
+//                                 context.fillStyle = `rgba(255, 20, 20, ${1 - t})`;
+//                                 context.fill();
+    
+//                                 context.beginPath();
+//                                 context.arc(this.width / 2, this.height / 2, radius, 0, Math.PI * 2);
+//                                 context.fillStyle = 'rgba(0, 0, 0, 0)';
+//                                 context.strokeStyle = 'white';
+//                                 context.lineWidth = 2 + 4 * (1 - t);
+//                                 context.fill();
+//                                 context.stroke();
+    
+//                                 this.data = context.getImageData(0, 0, this.width, this.height).data;
+//                                 map.triggerRepaint();
+//                                 return true;
+//                             }
+//                         };
+    
+//                         const imageName = `pulsing-dot-${counter}`;
+//                         const imageId = `image-${counter}-id`;
+    
+//                         map.addImage(imageName, pulsingDot, { pixelRatio: 2 });
+    
+//                         map.addSource(imageId, {
+//                             'type': 'geojson',
+//                             'data': {
+//                                 'type': 'FeatureCollection',
+//                                 'features': [
+//                                     {
+//                                         'type': 'Feature',
+//                                         'geometry': {
+//                                             'type': 'Point',
+//                                             'coordinates': [features.longitude, features.latitude]
+//                                         }
+//                                     }
+//                                 ]
+//                             }
+//                         });
+    
+//                         counter++;
+//                         incidcount = counter;
+//                     }
+//                 }).catch(error => {
+//                     console.log(error);
+//                 });
+//             }).catch(err => {
+//                 console.log(err);
+//             });
+//         }, [mapStyle]); 
+       
+//         return (
+//             <>
+//                 <div id="map-container">
+//                     <div id="map" style={{ width: '100%' }}></div>
+                  
+//                     <button onClick={toggleMapStyle} className="toggle-button">
+//                          Change View
+//                     </button>
+//                 </div>
+               
+//             </>
+            
+//         );
+//     }
+    
+//     export default India;

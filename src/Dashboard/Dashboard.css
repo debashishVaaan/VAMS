@@ -1,0 +1,267 @@
+/* Modal overlay to dim the background */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.5);
+  /* Semi-transparent black background */
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+}
+
+/* Modal content */
+.modal-content {
+  position: relative;
+  /* background-color: white; */
+  padding: 20px;
+  width: 80%;
+  height: 80%;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0px 4px 15px rgba(0, 0, 0, 0.1);
+  z-index: 1001;
+}
+
+/* Close button */
+.close-modal {
+  position: absolute;
+  top: 10px;
+  right: 15px;
+  background: transparent;
+  border: none;
+  font-size: 30px;
+  color: red;
+  cursor: pointer;
+}
+
+/* Maximization icon styling */
+.maximize-icon {
+  font-size: 24px;
+  cursor: pointer;
+  color: black;
+}
+
+/* Chart item container */
+.chart-item {
+  margin: 20px;
+  position: relative;
+}
+
+/* Chart header containing the title and maximize icon */
+.chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.dashboard-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background-color: #1F2937;
+  padding: 5px 20px 26px 20px;
+  max-height: 95vh;
+  overflow: hidden;
+  /* position: relative; */
+}
+
+.light-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background-color: transparent;
+  padding: 5px 20px 26px 20px;
+  max-height: 95vh;
+  overflow: hidden;
+}
+
+.chart-content-wrapper {
+  width: 100%;
+  /* overflow: hidden; */
+  /* Hide the overflowing charts */
+
+}
+
+.chart-content {
+  display: flex;
+  width: 200%;
+  height: 65vh;
+  transition: transform 0.5s ease;
+  /* Sliding animation */
+}
+
+.chart-item {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 50%;
+  background-color: #374151;
+  padding: 10px 20px;
+  margin: 0 10px 0 0;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+  position: relative;
+}
+
+.light-chart-item {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 50%;
+  background-color: #fff;
+  padding: 10px 20px;
+  margin: 0 10px 0 0;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+  position: relative;
+}
+
+.BarHeading {
+  height: 30px;
+  display: flex;
+  justify-content: space-between;
+  color: #fff;
+}
+
+.pieHeading {
+  color: #fff !important;
+  display: flex;
+  align-items: center;
+}
+
+.lightPieHeading {
+  color: #1F2937;
+  display: flex;
+  align-items: center;
+}
+
+.dropdown-button {
+  position: absolute;
+  right: 40px;
+  top: 10px;
+}
+
+.date-picker-popup {
+  width: fit-content;
+  position: absolute;
+  right: 40px;
+  top: 20px;
+  display: flex;
+  flex-direction: column;
+}
+
+.barContainer {
+  height: 65vh;
+  display: flex;
+  align-items: center;
+
+}
+
+.line-chart-item {
+  flex: 1 1 100%;
+  background-color: #374151;
+  padding: 10px 20px;
+  margin: 0 10px;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+}
+
+.light-line-chart-item {
+  flex: 1 1 100%;
+  margin: 0 auto;
+  background-color: #fff;
+  padding: 10px 20px;
+  margin: 0 10px;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+}
+
+.arrow-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  background-color: transparent;
+  padding: 7px;
+}
+
+.arrow-button {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: #fff;
+  /* Text color */
+  font-size: 1rem;
+  /* Adjust font size */
+  padding: 6px 10px;
+  /* Add padding for better spacing */
+  background-color: #9ba4b0;
+  /* Button background color */
+  border: none;
+  /* Remove default border */
+  border-radius: 5px;
+  /* Rounded corners */
+  transition: background-color 0.3s, transform 0.2s;
+  /* Transition for hover effect */
+  margin-top: 11px;
+}
+
+.arrow-button:hover {
+  background-color: #0056b3;
+  /* Darker blue on hover */
+  transform: scale(1.05);
+  /* Slight scale effect on hover */
+}
+
+.left-arrow,
+.right-arrow {
+  font-size: 1.1rem;
+  margin: 0 3px;
+  /* Arrow size */
+}
+
+/* Optional: Add styles for better button visibility */
+.arrow-button:active {
+  transform: scale(0.95);
+  /* Scale down on click */
+}
+
+.apply-button {
+  background-color: #0056b3;
+  color: #fff;
+  padding: 5px 10px;
+  cursor: pointer;
+  z-index: 1000;
+}
+
+.PieContainer {
+  display: flex;
+  justify-content: center;
+}
+
+.backButton {
+  text-align: center;
+  margin-left: 5px;
+  cursor: pointer;
+  font-size: 15px;
+  animation: blink-animation 1s infinite;
+  /* Apply the blink animation */
+}
+
+@keyframes blink-animation {
+  0% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 1;
+  }
+}

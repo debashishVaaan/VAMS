@@ -1,0 +1,42 @@
+footer {
+  background-image: url(./footerImg.jpg);
+  background-size: cover;
+  background-position: center;
+  backdrop-filter: brightness(50%);
+}
+
+@media only screen and (max-width: 768px) {
+  footer {
+    height: 2rem !important;
+  }
+}
+
+@media only screen and (max-width: 480px) {
+  .nhai-logo {
+    height: 2.0rem !important;
+  }
+
+  .footerText {
+    font-size: 0.53rem !important;
+  }
+}
+
+.overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.7);
+  /* Dark overlay */
+  pointer-events: none;
+  /* Ensures the overlay doesn’t interfere with content */
+}
+
+.content {
+  position: relative;
+  z-index: 1;
+  /* Content stays on top of the overlay */
+  color: white;
+  text-align: center;
+}

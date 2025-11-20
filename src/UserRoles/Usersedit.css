@@ -1,0 +1,57 @@
+.tab-container {
+  margin: 20px;
+}
+
+.tabs {
+  display: flex;
+  border-bottom: 2px solid #ccc;
+}
+
+.tab-button {
+  padding: 10px 20px;
+  cursor: pointer;
+  background-color: transparent;
+  border: none;
+  font-size: 16px;
+  margin-right: 10px;
+}
+
+.tab-button.active {
+  border-bottom: 3px solid #000;
+  font-weight: bold;
+}
+
+.tab-content {
+  margin-top: 20px;
+}
+
+.editinner {
+  width: 80%;
+}
+
+.editWrapper {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+@media (max-width:640px) {
+  .editWrapper {
+    max-height: 85vh !important;
+    overflow-y: scroll;
+  }
+
+  .editinner {
+    margin-top: 20px
+  }
+}
+
+@media (max-width:376px) {
+  .editWrapper {
+    max-height: 74vh !important;
+    overflow-y: scroll;
+  }
+
+  .editinner {
+    margin-top: 115px
+  }
+}

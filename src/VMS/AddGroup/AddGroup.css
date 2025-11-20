@@ -1,0 +1,159 @@
+/* Modal Backdrop */
+.modal-backdrop {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.5);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+  }
+  
+  /* Modal Container */
+  .camera-list-modal {
+    background: white;
+    width: 90%;
+    max-width: 400px;
+    border-radius: 8px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+    padding: 20px;
+    position: relative;
+  }
+  
+  /* Modal Header */
+  .camera-list-modal h3 {
+    margin: 0;
+    font-size: 1.2rem;
+    font-weight: bold;
+    color: #333;
+    border-bottom: 1px solid #eee;
+    padding-bottom: 10px;
+  }
+  
+  /* Camera List Items */
+  .camera-list-modal ul {
+    margin: 15px 0;
+    max-height: 240px;
+    overflow-y: auto;
+    list-style: none;
+    padding: 0;
+  }
+  
+  .camera-list-modal ul li {
+    padding: 10px;
+    border-bottom: 1px solid #f0f0f0;
+    color: #555;
+    transition: background 0.3s;
+  }
+  
+  .camera-list-modal ul li:hover {
+    background: #f8f8f8;
+  }
+  
+  /* Close Button */
+  .camera-list-modal button {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    background: #ff4d4d;
+    color: white;
+    font-size: 0.9rem;
+    padding: 5px 10px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.3s;
+  }
+  
+  .camera-list-modal button:hover {
+    background: #e63939;
+  }
+  
+  .camera-list-cell {
+    max-width: 300px; /* Adjust based on table width */
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  
+  .camera-list-preview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  
+  .camera-badge {
+    background-color: #f1f1f1;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 0.9rem;
+    color: #333;
+  }
+  
+  .view-more-button {
+    background: none;
+    border: none;
+    color: #007bff;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+  
+  .view-more-button:hover {
+    color: #0056b3;
+  }
+
+
+.group-list-table-wrapper{
+    margin: 0 auto;
+  padding: 5px 30px;
+  width: 100%;
+  max-height: calc(93vh - 114px);
+  background: rgb(248, 247, 247);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+  border-radius: 8px;
+  overflow-x: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+
+.group-list-fl-table {
+    width: 100%;
+    border-collapse: collapse;
+    /* Ensures that borders are shared between cells */
+    table-layout: auto;
+  }
+  
+  .group-list-fl-table thead th {
+    background: #31708f;
+    color: white;
+    text-align: left;
+    /* padding: 15px; */
+    padding: 5px 10px !important;
+    border: 1px solid #e0e0e0;
+    /* Border around each header cell */
+    white-space: nowrap;
+  }
+  
+  .group-list-fl-table tbody td {
+    /* padding: 15px; */
+    padding: 5px 10px !important;
+    border: 1px solid #e0e0e0;
+    /* Border around each cell */
+    text-align: left;
+    white-space: nowrap;
+  }
+  
+  .group-list-trtable:hover {
+    background: #f1f1f1;
+  }
+  
+  .group-list-fl-table th,
+  .group-list-fl-table td {
+    border: 1px solid #ddd;
+    /* Light border for rows and columns */
+  }
+/*    */
+  

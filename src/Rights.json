@@ -1,0 +1,35 @@
+{
+  "roles": {
+    "Administrator": {
+      "Users": ["create", "read", "update", "delete"],
+      "Camera": ["create", "read", "update", "delete"],
+      "Reports": ["create", "read", "update", "delete"],
+      "LiveStream": ["access"],
+      "Dashboard": ["access"],
+      "Replay": ["access"]
+    },
+    "Afcon Safety Team": {
+      "Users": ["read"],
+      "Camera": ["read"],
+      "Reports": ["read"],
+      "LiveStream": ["access"],
+      "Dashboard": ["access"]
+    },
+    "ATMS Operator": {
+      "Users": [],
+      "Camera": ["update", "read"],
+      "Reports": ["read"],
+      "LiveStream": ["access"],
+      "Dashboard": ["access"],
+      "Replay": ["read"]
+    },
+    "ATMS Supervisor": {
+      "Users": ["read"],
+      "Camera": ["create", "read", "update", "delete"],
+      "Reports": ["read", "update"],
+      "LiveStream": ["create", "read", "update", "delete"],
+      "Dashboard": ["read"],
+      "Replay": ["read"]
+    }
+  }
+}

@@ -1,0 +1,38 @@
+/* @media (max-width:376px){
+    .addCameraWrap{
+        max-height: 85vh !important;
+    }
+    .addCamera{
+      margin-top:25rem
+    }
+  }
+  @media (max-width:580px){
+    .addCameraWrap{
+        max-height: 74vh !important;
+      
+    }
+    .addCamera{
+      margin-top:25rem
+    }
+  } */
+@media (max-width: 580px) {
+  .addCameraWrap {
+    max-height: 85vh;
+    overflow-y: auto;
+  }
+
+  .addCamera {
+    margin-top: 17rem
+  }
+}
+
+@media (max-width: 376px) {
+  .addCameraWrap {
+    max-height: 79vh;
+    overflow-y: auto;
+  }
+
+  .addCamera {
+    margin-top: 30rem
+  }
+}
