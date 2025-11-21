@@ -24,7 +24,7 @@ export default function PermissionRequestModal({ open, onClose, moduleName = 'ca
     };
 
     return (
-        <div className="permission-request-modal fixed inset-0 z-50 flex items-center justify-center">
+        <div className="permission-request-modal fixed inset-0 z-[99] flex items-center justify-center">
             <div className="modal-backdrop absolute inset-0 bg-black opacity-50" onClick={onClose}></div>
             <div className="modal-content bg-white dark:bg-gray-800 rounded-lg p-6 z-10 w-96">
                 <h3 className="text-lg font-semibold mb-3">Request Permission</h3>

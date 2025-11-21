@@ -1,5 +1,5 @@
 // ...existing code...
-import { createContext, useContext, useEffect, useState, useRef } from "react";
+import { createContext, useContext, useEffect, useState, useRef, useCallback } from "react";
 const PermissionContext = createContext();
 
 export const PermissionProvider = ({ children }) => {
@@ -58,6 +58,22 @@ export const PermissionProvider = ({ children }) => {
         }
     };
 
+    const revokeTempPermissionById = useCallback((id) => {
+        try {
+            const arr = readTempPermissions().filter((t) => t.id !== id);
+            writeTempPermissions(arr);
+            if (tempTimeouts.current && tempTimeouts.current[id]) {
+                clearTimeout(tempTimeouts.current[id]);
+                delete tempTimeouts.current[id];
+            }
+        } catch (e) {
+            console.error(e);
+            localStorage.removeItem("temp_role_rights");
+        } finally {
+            setKey((k) => k + 1);
+        }
+    }, []);
+
     // ensure timeouts exist for active temp perms
     useEffect(() => {
         const active = readTempPermissions();
@@ -72,7 +88,7 @@ export const PermissionProvider = ({ children }) => {
                 }, ms + 1000);
             }
         });
-    }, [key]);
+    }, [key, revokeTempPermissionById]);
 
     // grant a temporary permission (frontend helper). Persist to localStorage.
     const grantTempPermission = (moduleName, activityName, durationMs, meta = {}) => {
@@ -88,21 +104,6 @@ export const PermissionProvider = ({ children }) => {
         return id;
     };
 
-    const revokeTempPermissionById = (id) => {
-        try {
-            const arr = readTempPermissions().filter((t) => t.id !== id);
-            writeTempPermissions(arr);
-            if (tempTimeouts.current && tempTimeouts.current[id]) {
-                clearTimeout(tempTimeouts.current[id]);
-                delete tempTimeouts.current[id];
-            }
-        } catch (e) {
-            console.error(e);
-            localStorage.removeItem("temp_role_rights");
-        } finally {
-            setKey((k) => k + 1);
-        }
-    };
 
     // main permission checker (verifies permanent and temporary)
     const hasPermission = (moduleName, activityName) => {
@@ -250,7 +251,7 @@ export const PermissionProvider = ({ children }) => {
             } catch (e) { }
             wsRef.current = null;
         };
-    }, [key]);
+    }, [key, revokeTempPermissionById]);
 
     // Update permanent permissions (called e.g. after login)
     const updatePermissions = (permissionsData) => {

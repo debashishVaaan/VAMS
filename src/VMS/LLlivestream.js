@@ -15,17 +15,29 @@ import { useState, useMemo } from "react";
 import axios from "axios";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  faArrowLeft,
-  faBell,
+  faBolt,
   faCamera,
   faRecordVinyl,
-  faRectangleXmark,
-  faSearchMinus,
-  faSearchPlus,
-  faSpinner,
-  faSquareFull,
+  faRefresh,
   faTimes,
+  faVideo,
+  faRectangleXmark,
+  faRotateRight,
+  faSearchPlus,
+  faSearchMinus,
+  faChevronDown,
+  faArrowLeft,
+  faArrows,
+  faArrowUp,
+  faArrowRight,
+  faArrowDown,
+  faDotCircle,
+  faPlus,
+  faMinus,
+  faBell,
 } from "@fortawesome/free-solid-svg-icons";
+import { ToastContainer, toast } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 import {
   FaAlignCenter,
   FaArrowLeft,
@@ -36,17 +48,17 @@ import {
   FaPlus,
 } from "react-icons/fa";
 import Mpegts from "mpegts.js";
-import { faRefresh } from "@fortawesome/free-solid-svg-icons";
+
 // import AddGroupModal from './AddGroupModal'
 import RotateModal from "./RotateModal";
 import SnapModal from "./SnapModal";
 import MotionDetectionModal from "./MotionDetectionModal";
 import { Link } from "react-router-dom";
-import { faArrows } from "@fortawesome/free-solid-svg-icons/faArrows";
+
 import { faGears } from "@fortawesome/free-solid-svg-icons/faGears";
 import { faTh } from "@fortawesome/free-solid-svg-icons/faTh";
-import { faRotateRight } from "@fortawesome/free-solid-svg-icons/faRotateRight";
-import { faBolt } from "@fortawesome/free-solid-svg-icons/faBolt";
+
+
 import InstantModal from "./InstantModal";
 import { faClockRotateLeft } from "@fortawesome/free-solid-svg-icons/faClockRotateLeft";
 import VideoRotateModal from "./VideoRotateModal";
@@ -63,6 +75,63 @@ import PermissionRequestModal from "../Components/PermissionRequestModal";
 
 export default function LLLive() {
   const [motioncamera, setmotioncamera] = useState("");
+  const { hasPermission } = usePermission();
+  const [permModalOpen, setPermModalOpen] = useState(false);
+  const permModuleRef = useRef(null);
+  const permActivityRef = useRef(null);
+  const permActionRef = useRef(null);
+
+  const ensurePermission = (moduleName, activityName, action) => {
+    try {
+      if (hasPermission(moduleName, activityName)) {
+        console.log("Permission granted");
+        action && action();
+        return;
+      }
+    } catch (e) {
+      console.error('hasPermission check failed', e);
+    }
+    permActionRef.current = action;
+    permModuleRef.current = moduleName;
+    permActivityRef.current = activityName;
+
+    const toastId = toast.error(
+      <div className="flex flex-col gap-2">
+        <span>You do not have permission for {activityName} in {moduleName}</span>
+        <button
+          onClick={() => {
+            setPermModalOpen(true);
+            toast.dismiss(toastId);
+          }}
+          className="bg-white text-red-600 px-3 py-1 rounded text-xs font-bold hover:bg-gray-100 transition-colors w-fit"
+        >
+          Request Permission
+        </button>
+      </div>,
+      {
+        position: "top-right",
+        autoClose: 5000,
+        hideProgressBar: false,
+        closeOnClick: false, // Prevent closing when clicking the button
+        pauseOnHover: true,
+        draggable: true,
+        progress: undefined,
+        theme: "colored",
+      }
+    );
+  };
+
+  const handlePermResult = (res) => {
+    if (res && res.granted) {
+      try {
+        permActionRef.current && permActionRef.current();
+      } catch (e) {
+        console.error('permission action failed', e);
+      }
+    }
+    permActionRef.current = null;
+    setPermModalOpen(false);
+  };
   const [smallRotate, setSmallRotate] = useState(false);
   const [smallGrid, setSmallGrid] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -978,40 +1047,8 @@ export default function LLLive() {
 
   const [videoURL, setVideoURL] = useState("");
   // events context (websocket messages will be pushed here)
+  // events context (websocket messages will be pushed here)
   const { addEvent } = useEvents();
-  const { hasPermission } = usePermission();
-
-  const [permModalOpen, setPermModalOpen] = useState(false);
-  const permActionRef = useRef(null);
-  const permModuleRef = useRef(null);
-  const permActivityRef = useRef(null);
-
-  const ensurePermission = (moduleName, activityName, action) => {
-    try {
-      if (hasPermission(moduleName, activityName)) {
-        action && action();
-        return;
-      }
-    } catch (e) {
-      console.error('hasPermission check failed', e);
-    }
-    permActionRef.current = action;
-    permModuleRef.current = moduleName;
-    permActivityRef.current = activityName;
-    setPermModalOpen(true);
-  };
-
-  const handlePermResult = (res) => {
-    if (res && res.granted) {
-      try {
-        permActionRef.current && permActionRef.current();
-      } catch (e) {
-        console.error('permission action failed', e);
-      }
-    }
-    permActionRef.current = null;
-    setPermModalOpen(false);
-  };
 
   useEffect(() => {
     let motionURL = localStorage.getItem("motion");
@@ -4111,12 +4148,12 @@ export default function LLLive() {
         </button>
         <button
           id="ptz-open"
-          onClick={() =>
+          onClick={() => ensurePermission("Livestream", "PTZ", () => {
             setPtzActive((current) => {
               if (current) return current;
               else return !current;
             })
-          }
+          })}
           className="mt-2 mb-1.5 ml-2 absolute right-12 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
           type="button"
           data-drawer-target="drawer-right"
@@ -4166,12 +4203,18 @@ export default function LLLive() {
                 <div className="flex items-center p-2 rounded-lg text-white hover:bg-gray-700 cursor-pointer">
                   <span
                     draggable="true"
-                    onDragStart={dragStartHandleGroup}
-                    onClick={() => {
+                    onDragStart={(e) => {
+                      if (!hasPermission("Livestream", "View")) {
+                        e.preventDefault();
+                        ensurePermission("Livestream", "View");
+                        return;
+                      }
+                      dragStartHandleGroup(e);
+                    }}
+                    onClick={() => ensurePermission("Livestream", "View", () => {
                       playGroup(group);
                       logActivity("Played Group ", group.group_name || group.all_cameras_group || "Unnamed Group");
-                    }
-                    }
+                    })}
                     className="flex-grow" // Allow group name to take space
                   >
                     {group.group_name || group.all_cameras_group}
@@ -4191,13 +4234,19 @@ export default function LLLive() {
                           <li
                             key={device.device_name || deviceIndex}
                             draggable="true"
-                            onDragStart={dragStartHandle} // Use standard camera drag handler
+                            onDragStart={(e) => {
+                              if (!hasPermission("Livestream", "View")) {
+                                e.preventDefault();
+                                ensurePermission("Livestream", "View");
+                                return;
+                              }
+                              dragStartHandle(e);
+                            }} // Use standard camera drag handler
                             className="flex items-center p-2 rounded-lg text-white hover:bg-gray-600 text-sm"
-                            onClick={(event) => {
+                            onClick={(event) => ensurePermission("Livestream", "View", () => {
                               addVideo(event);
                               logActivity(`Added Camera ${device.device_name} Livestream to grid`)
-                            }
-                            } // Add video on click
+                            })} // Add video on click
                             title={`Add ${device.device_name} to grid`}
                           >
                             <FaVideo className="mr-2" />
@@ -4941,6 +4990,13 @@ export default function LLLive() {
                 style={{ position: "relative" }}
               ></video>
             </div>
+            <PermissionRequestModal
+              open={permModalOpen}
+              onClose={() => setPermModalOpen(false)}
+              moduleName={permModuleRef.current}
+              activityName={permActivityRef.current}
+              onResult={handlePermResult}
+            />
             <VideoRotateModal
               showRotate={showVideoRotate}
               refer={[...videoRotateRef.current]}
@@ -4972,6 +5028,7 @@ export default function LLLive() {
           </div>
         </div>
       </div >
+      <ToastContainer />
     </>
   );
 }

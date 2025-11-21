@@ -12,7 +12,7 @@ import { usePermission } from "../PermissionContext";
 
 
 export default function Login() {
-  const { updatePermissions } = usePermission();
+  const { updatePermissions, grantTempPermission, readTempPermissions, revokeTempPermissionById } = usePermission();
   const apiUrl = localStorage.getItem("api");
   const url = apiUrl + "users/";
 
@@ -52,7 +52,7 @@ export default function Login() {
         const token = data.message;
         console.log("token", token);
 
-        if (token != "Login Successful!") {
+        if (token !== "Login Successful!") {
           alert("Incorrect Username or Password");
           return;
         }
@@ -66,6 +66,44 @@ export default function Login() {
         if (data.role_rights && typeof data.role_rights === "object") {
           localStorage.setItem("role_rights", JSON.stringify(data.role_rights));
           updatePermissions(data.role_rights);
+
+          // Setup initial temporary role rights using PermissionContext helpers
+          try {
+            // clear any existing temp permissions
+            const existing = readTempPermissions() || [];
+            existing.forEach((t) => {
+              if (t && t.id) revokeTempPermissionById(t.id);
+            });
+
+            const role = (data.role || "").toString().toLowerCase();
+            const modules = [
+              { module: "Livestream", activity: "View" },
+              { module: "Livestream", activity: "PTZ" },
+              { module: "Replay", activity: "View" },
+              { module: "Replay", activity: "Export" },
+            ];
+
+            if (role === "admin" || role === "operator") {
+              const durationMs = 7 * 24 * 60 * 60 * 1000; // 7 days - adjust if needed
+              modules.forEach((m) => {
+                try {
+                  grantTempPermission(m.module, m.activity, durationMs);
+                } catch (e) {
+                  console.warn("grantTempPermission failed for", m, e);
+                }
+              });
+            } else {
+              // ensure temp_role_rights is an empty array for other roles
+              try {
+                localStorage.setItem("temp_role_rights", JSON.stringify([]));
+              } catch (e) {
+                console.warn("Failed to write empty temp_role_rights", e);
+              }
+            }
+          } catch (e) {
+            console.warn("Failed to initialize temp_role_rights:", e);
+            try { localStorage.setItem("temp_role_rights", JSON.stringify([])); } catch (er) { }
+          }
         } else {
           console.warn("role_rights is not an object:", data.role_rights);
         }
