@@ -1,10 +1,12 @@
 // ...existing code...
-import { createContext, useContext, useEffect, useState, useRef, useCallback } from "react";
+import { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from "react";
+import { toast } from "react-toastify";
 const PermissionContext = createContext();
 
 export const PermissionProvider = ({ children }) => {
     const [permissions, setPermissions] = useState([]);
-    const [key, setKey] = useState(0);
+    const [stateKey, setStateKey] = useState(0); // Used to trigger re-renders for permission updates
+    const [wsKey, setWsKey] = useState(0); // Used to trigger WebSocket reconnection
     const tempTimeouts = useRef({}); // for automatic revoke timers
     const wsRef = useRef(null);
     const listenersRef = useRef({}); // subscription callbacks for permission events
@@ -22,10 +24,10 @@ export const PermissionProvider = ({ children }) => {
             console.error("Error parsing role_rights:", error);
             setPermissions([]);
         }
-    }, [key]);
+    }, [stateKey]);
 
     // load and cleanup expired temporary permissions
-    const readTempPermissions = () => {
+    const readTempPermissions = useCallback(() => {
         try {
             const raw = localStorage.getItem("temp_role_rights");
             if (!raw) return [];
@@ -41,10 +43,10 @@ export const PermissionProvider = ({ children }) => {
             localStorage.removeItem("temp_role_rights");
             return [];
         }
-    };
+    }, []);
 
     // write helper that deduplicates by id and triggers a refresh
-    const writeTempPermissions = (arr) => {
+    const writeTempPermissions = useCallback((arr) => {
         try {
             const map = {};
             (arr || []).forEach((e) => {
@@ -52,11 +54,11 @@ export const PermissionProvider = ({ children }) => {
             });
             const unique = Object.values(map);
             localStorage.setItem("temp_role_rights", JSON.stringify(unique));
-            setKey((k) => k + 1);
+            setStateKey((k) => k + 1);
         } catch (e) {
             console.error("Error writing temp_role_rights:", e);
         }
-    };
+    }, []);
 
     const revokeTempPermissionById = useCallback((id) => {
         try {
@@ -70,9 +72,9 @@ export const PermissionProvider = ({ children }) => {
             console.error(e);
             localStorage.removeItem("temp_role_rights");
         } finally {
-            setKey((k) => k + 1);
+            setStateKey((k) => k + 1);
         }
-    }, []);
+    }, [readTempPermissions, writeTempPermissions]);
 
     // ensure timeouts exist for active temp perms
     useEffect(() => {
@@ -88,10 +90,10 @@ export const PermissionProvider = ({ children }) => {
                 }, ms + 1000);
             }
         });
-    }, [key, revokeTempPermissionById]);
+    }, [stateKey, readTempPermissions, revokeTempPermissionById]);
 
     // grant a temporary permission (frontend helper). Persist to localStorage.
-    const grantTempPermission = (moduleName, activityName, durationMs, meta = {}) => {
+    const grantTempPermission = useCallback((moduleName, activityName, durationMs, meta = {}) => {
         const now = Date.now();
         const expiresAt = now + durationMs;
         const id = `${moduleName}:${activityName}:${now}`;
@@ -102,11 +104,11 @@ export const PermissionProvider = ({ children }) => {
         // set timeout to auto-revoke
         tempTimeouts.current[id] = setTimeout(() => revokeTempPermissionById(id), durationMs + 1000);
         return id;
-    };
+    }, [readTempPermissions, writeTempPermissions, revokeTempPermissionById]);
 
 
     // main permission checker (verifies permanent and temporary)
-    const hasPermission = (moduleName, activityName) => {
+    const hasPermission = useCallback((moduleName, activityName) => {
         // check permanent permissions
         const permFound = permissions.some(
             (perm) =>
@@ -122,13 +124,14 @@ export const PermissionProvider = ({ children }) => {
         return active.some(
             (t) => t.moduleName === moduleName && t.activityName === activityName && t.expiresAt > Date.now()
         );
-    };
+    }, [permissions, readTempPermissions]);
 
     // Request temporary permission: tries backend, falls back to local grant (frontend-only)
     // durationMinutes: integer minutes
-    const requestTemporaryPermission = async (moduleName, activityName, durationMinutes = 5) => {
-        const apiUrl = localStorage.getItem("api");
+    const requestTemporaryPermission = useCallback(async (moduleName, activityName, durationMinutes = 5) => {
+        const apiUrl = localStorage.getItem("api_node");
         const durationMs = durationMinutes * 60 * 1000;
+        console.log("requesting temporary permission for", moduleName, activityName, durationMinutes);
         // Try server-side request endpoint (implement on server to record + approve automatically or via admin)
         try {
             if (apiUrl) {
@@ -164,23 +167,46 @@ export const PermissionProvider = ({ children }) => {
         }
 
         // Fallback: frontend-only grant (useful for PoC or environments without server support)
-        const id = grantTempPermission(moduleName, activityName, durationMs, { fallback: true });
-        return { granted: true, source: "local", id, expiresAt: Date.now() + durationMs };
-    };
+        // const id = grantTempPermission(moduleName, activityName, durationMs, { fallback: true });
+        // return { granted: true, source: "local", id, expiresAt: Date.now() + durationMs };
+    }, [readTempPermissions, writeTempPermissions]);
+
+    // Send Admin response to the server
+    const respondToPermissionRequest = useCallback(async (requestId, action, requestDetails) => {
+        const apiUrl = localStorage.getItem("api_node");
+        const username = localStorage.getItem("username");
+        try {
+            if (apiUrl) {
+                await fetch(apiUrl + "permission_response", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        requestId,
+                        action,
+                        adminUsername: username,
+                        // Pass back details so server can broadcast them easily
+                        ...requestDetails
+                    }),
+                });
+            }
+        } catch (err) {
+            console.error("Failed to send permission response", err);
+        }
+    }, []);
 
     // subscription helper so components can listen to permission websocket events
-    const onPermissionEvent = (cb) => {
+    const onPermissionEvent = useCallback((cb) => {
         const id = Date.now().toString() + Math.random().toString(36).slice(2);
         listenersRef.current[id] = cb;
         return () => delete listenersRef.current[id];
-    };
+    }, []);
 
     // cross-tab sync for temp_role_rights
     useEffect(() => {
         const onStorage = (e) => {
             if (e.key === "temp_role_rights") {
                 // trigger reload of timers/state
-                setKey((k) => k + 1);
+                setStateKey((k) => k + 1);
             }
         };
         window.addEventListener("storage", onStorage);
@@ -218,15 +244,69 @@ export const PermissionProvider = ({ children }) => {
                 });
 
                 // handle server-sent grant/revoke messages
-                if (msg?.type === "permission_grant") {
-                    const expiresAt = msg.expiresAt ? new Date(msg.expiresAt).getTime() : Date.now() + ((msg.duration_minutes || 5) * 60 * 1000);
-                    const id = msg.id || `${msg.module}:${msg.activity}:${Date.now()}`;
-                    const entry = { id, moduleName: msg.module, activityName: msg.activity, expiresAt, meta: { grantedByServer: true, grantedBy: msg.grantedBy } };
-                    const arr = readTempPermissions();
-                    arr.push(entry);
-                    writeTempPermissions(arr);
-                } else if (msg?.type === "permission_revoke") {
-                    if (msg.id) revokeTempPermissionById(msg.id);
+                if (msg?.type === "PERMISSION_REQUEST") {
+                    const role = localStorage.getItem("role");
+                    if (role === "admin") {
+                        toast(
+                            ({ closeToast }) => (
+                                <div>
+                                    <p className="font-bold text-sm">Permission Request</p>
+                                    <p className="text-xs mt-1">
+                                        <b>{msg.username}</b>: {msg.module} - {msg.activity} ({msg.duration_minutes}m)
+                                    </p>
+                                    <div className="flex gap-2 mt-2">
+                                        <button
+                                            className="bg-green-600 text-white px-2 py-1 rounded text-xs hover:bg-green-700"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                respondToPermissionRequest(msg.requestId, 'grant', msg);
+                                                closeToast();
+                                            }}
+                                        >
+                                            Grant
+                                        </button>
+                                        <button
+                                            className="bg-red-600 text-white px-2 py-1 rounded text-xs hover:bg-red-700"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                respondToPermissionRequest(msg.requestId, 'reject', msg);
+                                                closeToast();
+                                            }}
+                                        >
+                                            Reject
+                                        </button>
+                                    </div>
+                                </div>
+                            ),
+                            {
+                                position: "top-right",
+                                autoClose: false,
+                                closeOnClick: false,
+                                draggable: false,
+                                hideProgressBar: true
+                            }
+                        );
+                    }
+                } else if (msg?.type === "PERMISSION_RESULT") {
+                    const currentUser = localStorage.getItem("username");
+                    // Check if this result is for the current user
+                    if (msg.targetUser === currentUser) {
+                        if (msg.action === 'grant') {
+                            // Grant the permission locally
+                            const durationMs = (msg.duration_minutes || 5) * 60 * 1000;
+                            grantTempPermission(msg.module, msg.activity, durationMs, { grantedByServer: true, grantedBy: msg.adminUsername });
+
+                            toast.success(`Permission Granted: ${msg.module} - ${msg.activity}`, {
+                                position: "top-right",
+                                autoClose: 5000
+                            });
+                        } else if (msg.action === 'reject') {
+                            toast.error(`Permission Rejected: ${msg.module} - ${msg.activity}`, {
+                                position: "top-right",
+                                autoClose: 5000
+                            });
+                        }
+                    }
                 }
             } catch (e) {
                 console.error("Invalid permission WS message", e);
@@ -235,7 +315,7 @@ export const PermissionProvider = ({ children }) => {
 
         wsRef.current.onclose = () => {
             // attempt simple reconnect after delay
-            setTimeout(() => setKey((k) => k + 1), 3000);
+            setTimeout(() => setWsKey((k) => k + 1), 3000);
         };
 
         wsRef.current.onerror = (err) => {
@@ -251,29 +331,29 @@ export const PermissionProvider = ({ children }) => {
             } catch (e) { }
             wsRef.current = null;
         };
-    }, [key, revokeTempPermissionById]);
+    }, [wsKey, grantTempPermission, respondToPermissionRequest]);
 
     // Update permanent permissions (called e.g. after login)
-    const updatePermissions = (permissionsData) => {
+    const updatePermissions = useCallback((permissionsData) => {
         try {
             localStorage.setItem("role_rights", JSON.stringify(permissionsData));
-            setKey((k) => k + 1);
+            setStateKey((k) => k + 1);
         } catch (e) {
             console.error("Failed to update role_rights:", e);
         }
-    };
+    }, []);
+
+    const contextValue = useMemo(() => ({
+        hasPermission,
+        updatePermissions,
+        requestTemporaryPermission,
+        grantTempPermission,
+        revokeTempPermissionById,
+        readTempPermissions,
+    }), [hasPermission, updatePermissions, requestTemporaryPermission, grantTempPermission, revokeTempPermissionById, readTempPermissions, stateKey]);
 
     return (
-        <PermissionContext.Provider
-            value={{
-                hasPermission,
-                updatePermissions,
-                requestTemporaryPermission,
-                grantTempPermission,
-                revokeTempPermissionById,
-                readTempPermissions,
-            }}
-        >
+        <PermissionContext.Provider value={contextValue}>
             {children}
         </PermissionContext.Provider>
     );

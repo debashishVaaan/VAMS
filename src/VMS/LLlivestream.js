@@ -48,6 +48,7 @@ import {
   FaPlus,
 } from "react-icons/fa";
 import Mpegts from "mpegts.js";
+import { usePermission } from "../PermissionContext";
 
 // import AddGroupModal from './AddGroupModal'
 import RotateModal from "./RotateModal";
@@ -69,13 +70,20 @@ import { TfiLayoutAccordionSeparated } from "react-icons/tfi";
 import { BiSolidLayout } from "react-icons/bi";
 import { VscLayoutPanelLeft } from "react-icons/vsc";
 import { useEvents } from "../EventsContext";
-import { usePermission } from "../PermissionContext";
 import PermissionRequestModal from "../Components/PermissionRequestModal";
 
 
 export default function LLLive() {
   const [motioncamera, setmotioncamera] = useState("");
   const { hasPermission } = usePermission();
+
+  // Remove all cameras if permission is lost/expired
+  useEffect(() => {
+    if (!hasPermission("Livestream", "View")) {
+      removeAll();
+    }
+  }, [hasPermission]);
+
   const [permModalOpen, setPermModalOpen] = useState(false);
   const permModuleRef = useRef(null);
   const permActivityRef = useRef(null);
@@ -183,6 +191,7 @@ export default function LLLive() {
   var dataUrl = useRef([]);
   var idmap = useRef({});
   const [ptzAndImage, setPtzAndImage] = useState(false);
+
   // const [customRotate, setCustomRotate] = useState(false)
   // const [ptzCamerasList, setPtzCamerasList] = useState({})
   var currentCam = useRef("NONE");
@@ -3500,13 +3509,13 @@ export default function LLLive() {
   return (
     <>
       <Navbar />
-      <PermissionRequestModal
+      {/* <PermissionRequestModal
         open={permModalOpen}
         onClose={() => setPermModalOpen(false)}
         moduleName={permModuleRef.current || 'camera'}
         activityName={permActivityRef.current || 'view'}
         onResult={handlePermResult}
-      />
+      /> */}
       <AlarmModal
         show={showAlarmModal}
         onClose={() => setShowAlarmModal(false)}
