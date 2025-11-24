@@ -215,7 +215,7 @@ export const PermissionProvider = ({ children }) => {
 
     // websocket to receive permission grants/denies/revokes from server
     useEffect(() => {
-        const wsUrl = localStorage.getItem("ws");
+        const wsUrl = localStorage.getItem("motion");
         if (!wsUrl) return;
         try {
             // attach token if available (backend expected to authenticate websocket)

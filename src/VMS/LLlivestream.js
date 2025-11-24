@@ -1066,10 +1066,14 @@ export default function LLLive() {
       console.log("connected");
     };
     socket.onmessage = function (event) {
+
       // handleMotionClose();
       let alarmValue = JSON.parse(localStorage.getItem("alarms"));
       console.log("alarm value is " + JSON.stringify(alarmValue));
       const data = JSON.parse(event.data);
+      if (data?.type === "PERMISSION_REQUEST" || data?.type === "PERMISSION_RESPONSE") {
+        return;
+      }
       if (!data.event) {
         data.event = "motion"
       }
@@ -4157,12 +4161,11 @@ export default function LLLive() {
         </button>
         <button
           id="ptz-open"
-          onClick={() => ensurePermission("Livestream", "PTZ", () => {
+          onClick={() =>
             setPtzActive((current) => {
               if (current) return current;
               else return !current;
-            })
-          })}
+            })}
           className="mt-2 mb-1.5 ml-2 absolute right-12 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
           type="button"
           data-drawer-target="drawer-right"
@@ -4321,7 +4324,9 @@ export default function LLLive() {
               <div>
                 <label htmlFor="brightness-range" className="block mb-1 text-xs font-medium text-white">Brightness ({brightness.toFixed(0)}%)</label>
                 <input id="brightness-range" type="range" min="0" max="100" value={brightness} onChange={(e) => {
-                  changeBrightness(Number(e.target.value)); setBrightness(Number(e.target.value)); logActivity(`Changed Brightness to ${e.target.value}% for ${currentCam.current}`)
+                  ensurePermission("Livestream", "PTZ", () => {
+                    changeBrightness(Number(e.target.value)); setBrightness(Number(e.target.value)); logActivity(`Changed Brightness to ${e.target.value}% for ${currentCam.current}`)
+                  });
                 }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
               </div>
             )}
@@ -4330,11 +4335,12 @@ export default function LLLive() {
               <div>
                 <label htmlFor="contrast-range" className="block mb-1 text-xs font-medium text-white">Contrast ({contrast.toFixed(0)}%)</label>
                 <input id="contrast-range" type="range" min="0" max="100" value={contrast} onChange={(e) => {
-                  changeContrast(Number(e.target.value));
-                  setContrast(Number(e.target.value));
-                  logActivity(`Changed Contrast to ${e.target.value}% for ${currentCam.current}`)
-                }
-                } className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
+                  ensurePermission("Livestream", "PTZ", () => {
+                    changeContrast(Number(e.target.value));
+                    setContrast(Number(e.target.value));
+                    logActivity(`Changed Contrast to ${e.target.value}% for ${currentCam.current}`)
+                  });
+                }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
               </div>
             )}
             {/* Saturation */}
@@ -4342,11 +4348,12 @@ export default function LLLive() {
               <div>
                 <label htmlFor="saturation-range" className="block mb-1 text-xs font-medium text-white">Saturation ({saturation.toFixed(0)}%)</label>
                 <input id="saturation-range" type="range" min="0" max="100" value={saturation} onChange={(e) => {
-                  changeSaturation(Number(e.target.value));
-                  setSaturation(Number(e.target.value));
-                  logActivity(`Changed Saturation to ${e.target.value}% for ${currentCam.current}`)
-                }
-                } className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
+                  ensurePermission("Livestream", "PTZ", () => {
+                    changeSaturation(Number(e.target.value));
+                    setSaturation(Number(e.target.value));
+                    logActivity(`Changed Saturation to ${e.target.value}% for ${currentCam.current}`)
+                  });
+                }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
               </div>
             )}
             {/* Sharpness */}
@@ -4354,11 +4361,12 @@ export default function LLLive() {
               <div>
                 <label htmlFor="sharpness-range" className="block mb-1 text-xs font-medium text-white">Sharpness ({sharpness.toFixed(0)}%)</label>
                 <input id="sharpness-range" type="range" min="0" max="100" value={sharpness} onChange={(e) => {
-                  changeSharpness(Number(e.target.value));
-                  setSharpness(Number(e.target.value));
-                  logActivity(`Changed Sharpness to ${e.target.value}% for ${currentCam.current}`)
-                }
-                } className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
+                  ensurePermission("Livestream", "PTZ", () => {
+                    changeSharpness(Number(e.target.value));
+                    setSharpness(Number(e.target.value));
+                    logActivity(`Changed Sharpness to ${e.target.value}% for ${currentCam.current}`)
+                  });
+                }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
               </div>
             )}
 
@@ -4370,10 +4378,11 @@ export default function LLLive() {
                   id="resolution-select"
                   defaultValue=""
                   onChange={(e) => {
-                    changeRes(e.target.value);
-                    logActivity(`Changed Resolution to ${e.target.value} for ${currentCam.current}`)
-                  }
-                  }
+                    ensurePermission("Livestream", "PTZ", () => {
+                      changeRes(e.target.value);
+                      logActivity(`Changed Resolution to ${e.target.value} for ${currentCam.current}`)
+                    });
+                  }}
                   className="bg-gray-700 border border-gray-600 text-white text-xs rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2"
                 >
                   <option value="" disabled >Select Resolution</option>
@@ -4393,8 +4402,10 @@ export default function LLLive() {
                   id="framerate-select"
                   defaultValue=""
                   onChange={(e) => {
-                    changeFrame(e.target.value)
-                    logActivity(`Changed Framerate to ${e.target.value} fps for ${currentCam.current}`)
+                    ensurePermission("Livestream", "PTZ", () => {
+                      changeFrame(e.target.value)
+                      logActivity(`Changed Framerate to ${e.target.value} fps for ${currentCam.current}`)
+                    });
                   }
                   }
 
@@ -4430,7 +4441,12 @@ export default function LLLive() {
                 <ul className="grid w-full grid-cols-2 gap-2"> {/* Simple 2-column layout */}
                   {setting.options.map(option => (
                     <li key={option}>
-                      <input type="radio" id={`${setting.label}-${option}`} name={setting.label} value={option} className="hidden peer" checked={setting.state === option} onChange={() => { setting.setState(option); setting.changeFn(option); logActivity(` Changed ${setting.label} for camera ${currentCam.current}`) }} />
+                      <input type="radio" id={`${setting.label}-${option}`} name={setting.label} value={option} className="hidden peer" checked={setting.state === option}
+                        onChange={() => {
+                          ensurePermission("Livestream", "PTZ", () => {
+                            setting.setState(option); setting.changeFn(option); logActivity(` Changed ${setting.label} for camera ${currentCam.current}`)
+                          })
+                        }} />
                       <label htmlFor={`${setting.label}-${option}`} className="inline-flex items-center justify-center w-full p-1 text-gray-400 bg-gray-700 border border-gray-600 rounded-lg cursor-pointer peer-checked:border-blue-600 peer-checked:text-blue-500 hover:text-gray-300 hover:bg-gray-600 text-xs">
                         {option}
                       </label>
@@ -4451,43 +4467,44 @@ export default function LLLive() {
             {/* Directional Pad */}
             <div className="grid grid-cols-3 gap-1 justify-items-center w-4/5 mx-auto">
               {/* Row 1 */}
-              <button title="Up-Left (Q)" onMouseDown={continuePtzUpLeft} onMouseUp={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform -rotate-45" /></button>
-              <button title="Up (W)" onMouseDown={continuePtzUp} onMouseUp={ptzStop} onMouseLeave={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp /></button>
-              <button title="Up-Right (E)" onMouseDown={continuePtzUpRight} onMouseUp={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform rotate-45" /></button>
+              <button title="Up-Left (Q)"
+                onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzUpLeft)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform -rotate-45" /></button>
+              <button title="Up (W)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzUp)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} onMouseLeave={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp /></button>
+              <button title="Up-Right (E)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzUpRight)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform rotate-45" /></button>
               {/* Row 2 */}
-              <button title="Left (A)" onMouseDown={continuePtzLeft} onMouseUp={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowLeft /></button>
-              <button title="Go Home" onClick={gotoHomePosition} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaDotCircle /></button>
-              <button title="Right (D)" onMouseDown={continuePtzRight} onMouseUp={ptzStop} onMouseLeave={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowRight /></button>
+              <button title="Left (A)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzLeft)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowLeft /></button>
+              <button title="Go Home" onClick={() => ensurePermission("Livestream", "PTZ", gotoHomePosition)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaDotCircle /></button>
+              <button title="Right (D)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzRight)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} onMouseLeave={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowRight /></button>
               {/* Row 3 */}
-              <button title="Down-Left (Z)" onMouseDown={continuePtzDownLeft} onMouseUp={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform rotate-45" /></button>
-              <button title="Down (S)" onMouseDown={continuePtzDown} onMouseUp={ptzStop} onMouseLeave={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown /></button>
-              <button title="Down-Right (C)" onMouseDown={continuePtzDownRight} onMouseUp={ptzStop} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform -rotate-45" /></button>
+              <button title="Down-Left (Z)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzDownLeft)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform rotate-45" /></button>
+              <button title="Down (S)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzDown)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} onMouseLeave={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown /></button>
+              <button title="Down-Right (C)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzDownRight)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform -rotate-45" /></button>
             </div>
 
             {/* Zoom Controls */}
             <div className="flex justify-between items-center text-sm text-white px-2">
-              <button title="Zoom In (PageUp)" onMouseDown={continuePtzZoomIn} onMouseUp={(e) => ptzStop} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
+              <button title="Zoom In (PageUp)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzZoomIn)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
               <span>Zoom</span>
-              <button title="Zoom Out (PageDown)" onMouseDown={continuePtzZoomOut} onMouseUp={(e) => ptzStop} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
+              <button title="Zoom Out (PageDown)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzZoomOut)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
             </div>
 
             {/* Focus Controls */}
             <div className="flex justify-between items-center text-sm text-white px-2">
-              <button title="Focus Near (Home)" onClick={decreaseFocus} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
+              <button title="Focus Near (Home)" onClick={() => ensurePermission("Livestream", "PTZ", decreaseFocus)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
               <span>Focus</span>
-              <button title="Focus Far (End)" onClick={increaseFocus} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
+              <button title="Focus Far (End)" onClick={() => ensurePermission("Livestream", "PTZ", increaseFocus)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
             </div>
 
             {/* Iris Controls */}
             <div className="flex justify-between items-center text-sm text-white px-2">
-              <button title="Iris Open (Delete)" onClick={increaseIris} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
+              <button title="Iris Open (Delete)" onClick={() => ensurePermission("Livestream", "PTZ", increaseIris)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
               <span>Iris</span>
-              <button title="Iris Close (Insert)" onClick={decreaseIris} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
+              <button title="Iris Close (Insert)" onClick={() => ensurePermission("Livestream", "PTZ", decreaseIris)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
             </div>
 
             {/* Set Home Position */}
             <div className="px-2">
-              <button onClick={setHomePosition} title="Set Current Position as Home" className="w-full text-center text-sm py-1 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <button onClick={() => ensurePermission("Livestream", "PTZ", setHomePosition)} title="Set Current Position as Home" className="w-full text-center text-sm py-1 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 Set Home Position
               </button>
             </div>
@@ -4500,7 +4517,7 @@ export default function LLLive() {
               <div className="flex items-center space-x-2">
                 <select
                   id="preset-select"
-                  onChange={(e) => setSelectedPreset(e.target.value)}
+                  onChange={(e) => ensurePermission("Livestream", "PTZ", () => setSelectedPreset(e.target.value))}
                   className="block w-full text-sm py-1 pl-2 pr-8 border border-gray-500 rounded bg-gray-600 text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   <option value="">Select preset...</option>
@@ -4513,7 +4530,7 @@ export default function LLLive() {
                   <option value="preset3_token">Preset 3 (Audience)</option> */}
                 </select>
                 <button
-                  onClick={handleGoToPreset}
+                  onClick={() => ensurePermission("Livestream", "PTZ", handleGoToPreset)}
                   title="Go to selected preset"
                   className="flex-shrink-0 text-center text-sm py-1 px-4 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
@@ -4534,11 +4551,11 @@ export default function LLLive() {
                   type="text"
                   id="new-preset-name"
                   placeholder="Enter preset name..."
-                  value={newPreset} onChange={(e) => setNewPreset(e.target.value)}
+                  value={newPreset} onChange={(e) => ensurePermission("Livestream", "PTZ", () => setNewPreset(e.target.value))}
                   className="block w-full text-sm py-1 pl-2 border border-gray-500 rounded bg-gray-600 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 <button
-                  onClick={handleSetNewPreset}
+                  onClick={() => ensurePermission("Livestream", "PTZ", handleSetNewPreset)}
                   title="Set current position as a new preset"
                   className="flex-shrink-0 text-center text-sm py-1 px-4 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
@@ -4611,7 +4628,7 @@ export default function LLLive() {
               </div> */}
 
               <button
-                onClick={startTour}
+                onClick={() => ensurePermission("Livestream", "PTZ", startTour)}
                 title="Start tour with selected presets"
                 className="w-full mt-2 text-center text-sm py-1 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
@@ -4622,19 +4639,25 @@ export default function LLLive() {
             <div>
               <label htmlFor="zoom-speed-range" className="block mb-1 text-xs font-medium text-white">Zoom Speed ({(zoomSpeed * 100).toFixed(2)}%)</label>
               <input id="zoom-speed-range" type="range" min="0" max="1" step={0.05} value={zoomSpeed} onChange={(e) => {
-                changeZoomSpeed(Number(e.target.value)); setZoomSpeed(Number(e.target.value))
+                ensurePermission("Livestream", "PTZ", () => {
+                  changeZoomSpeed(Number(e.target.value)); setZoomSpeed(Number(e.target.value))
+                })
               }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
             </div>
             <div>
               <label htmlFor="pan-speed-range" className="block mb-1 text-xs font-medium text-white">Pan Speed ({(panSpeed * 100).toFixed(2)}%)</label>
               <input id="pan-speed-range" type="range" min="0" max="1" step={0.05} value={panSpeed} onChange={(e) => {
-                changePanSpeed(Number(e.target.value)); setPanSpeed(Number(e.target.value))
+                ensurePermission("Livestream", "PTZ", () => {
+                  changePanSpeed(Number(e.target.value)); setPanSpeed(Number(e.target.value))
+                })
               }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
             </div>
             <div>
               <label htmlFor="tilt-speed-range" className="block mb-1 text-xs font-medium text-white">Tilt Speed ({(tiltSpeed * 100).toFixed(2)}%)</label>
               <input id="tilt-speed-range" type="range" min="0" max="1" step={0.05} value={tiltSpeed} onChange={(e) => {
-                changeTiltSpeed(Number(e.target.value)); setTiltSpeed(Number(e.target.value))
+                ensurePermission("Livestream", "PTZ", () => {
+                  changeTiltSpeed(Number(e.target.value)); setTiltSpeed(Number(e.target.value))
+                })
               }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
             </div>
             {/* Message if no camera selected */}

@@ -1513,6 +1513,7 @@ export default function Replay() {
         document.body.appendChild(a);
         a.click();
 
+        logActivity("Exported Video from " + exportStart + " to " + exportEnd + " on " + selectedDate.toDateString() + " from camera " + cameraName);
         // Remove the anchor from the document after clicking
         document.body.removeChild(a);
       })
