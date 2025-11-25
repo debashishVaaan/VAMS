@@ -1485,7 +1485,7 @@ img {
   /* margin-right:auto; */
   margin-bottom: 5px;
   /* height:calc((100vh - 103.2px)/15); */
-  height: calc((100vh - 118.4px)/15);
+  height: calc((100vh - 116.4px)/15);
 }
 
 .fb-10 {
@@ -1495,7 +1495,7 @@ img {
   /* margin-right:auto; */
   margin-bottom: 5px;
   /* height:calc((100vh - 103.2px)/10); */
-  height: calc((100vh - 118.4px)/10);
+  height: calc((100vh - 116.4px)/10);
 }
 
 .fb-11 {
@@ -1505,7 +1505,7 @@ img {
   /* margin-right:auto; */
   margin-bottom: 5px;
   /* height:calc((100vh - 103.2px)/9); */
-  height: calc((100vh - 118.4px)/9);
+  height: calc((100vh - 116.4px)/9);
 }
 
 .fb-12 {
@@ -1515,7 +1515,7 @@ img {
   /* margin-right:auto; */
   margin-bottom: 5px;
   /* height:calc((100vh - 103.2px)/8); */
-  height: calc((100vh - 118.4px)/8);
+  height: calc((100vh - 116.4px)/8);
 }
 
 .fb-14 {
@@ -1525,7 +1525,7 @@ img {
   /* margin-right:auto; */
   margin-bottom: 5px;
   /* height:calc((100vh - 103.2px)/7); */
-  height: calc((100vh - 118.4px)/7);
+  height: calc((100vh - 116.4px)/7);
 }
 
 .fb-16 {
@@ -1536,7 +1536,7 @@ img {
   margin-bottom: 5px;
   /* height:14.20vh; */
   /* height:calc((100vh - 103.2px)/6); */
-  height: calc((100vh - 118.4px)/6);
+  height: calc((100vh - 116.4px)/6);
 
 }
 
@@ -1548,7 +1548,7 @@ img {
   margin-bottom: 5px;
   /* height:17.1vh; */
   /* height:calc((100vh - 103.2px)/5); */
-  height: calc((100vh - 118.4px)/5);
+  height: calc((100vh - 116.4px)/5);
 
 }
 
@@ -1560,7 +1560,7 @@ img {
   margin-bottom: 5px;
   /* height:21.35vh; */
   /* height:calc((100vh - 103.2px)/4); */
-  height: calc((100vh - 118.4px)/4);
+  height: calc((100vh - 116.4px)/4);
 }
 
 .fb-33 {
@@ -1571,95 +1571,95 @@ img {
   margin-bottom: 5px;
   /* height:28.5vh; */
   /* height:calc((100vh - 103.2px)/3); */
-  height: calc((100vh - 118.4px)/3);
+  height: calc((100vh - 116.4px)/3);
 }
 
 @media (max-width: 480px) {
   .fb-33 {
-    height: calc((100vh - 118px) / 3) !important;
+    height: calc((100vh - 116.4px) / 3) !important;
   }
 
   .fb-100 {
-    height: calc((100vh - 118px) / 1) !important;
+    height: calc((100vh - 116.4px) / 1) !important;
   }
 
   .fb-50 {
-    height: calc((100vh - 118px) / 2) !important;
+    height: calc((100vh - 116.4px) / 2) !important;
   }
 
   .fb-33 {
-    height: calc((100vh - 118px) / 3) !important;
+    height: calc((100vh - 116.4px) / 3) !important;
   }
 
   .fb-25 {
-    height: calc((100vh - 118px) / 4) !important;
+    height: calc((100vh - 116.4px) / 4) !important;
   }
 
   .fb-20 {
-    height: calc((100vh - 118px) / 5) !important;
+    height: calc((100vh - 116.4px) / 5) !important;
   }
 
   .fb-14 {
-    height: calc((100vh - 118px) / 7) !important;
+    height: calc((100vh - 116.4px) / 7) !important;
   }
 
   .fb-12 {
-    height: calc((100vh - 118px) / 8) !important;
+    height: calc((100vh - 116.4px) / 8) !important;
   }
 
   .fb-11 {
-    height: calc((100vh - 118px) / 9) !important;
+    height: calc((100vh - 116.4px) / 9) !important;
   }
 
   .fb-10 {
-    height: calc((100vh - 118px) / 10) !important;
+    height: calc((100vh - 116.4px) / 10) !important;
   }
 }
 
 /* camera Grid media Query--------------------------------------------- */
 @media (min-width: 1536px) {
   .fb-100 {
-    height: calc((100vh - 118px) / 1);
+    height: calc((100vh - 116.4px) / 1);
   }
 
   .fb-50 {
-    height: calc((100vh - 118px) / 2);
+    height: calc((100vh - 116.4px) / 2);
   }
 
   .fb-33 {
-    height: calc((100vh - 118px)/3);
+    height: calc((100vh - 116.4px)/3);
   }
 
   .fb-25 {
-    height: calc((100vh - 118px)/4);
+    height: calc((100vh - 116.4px)/4);
   }
 
   .fb-20 {
-    height: calc((100vh - 118px)/5);
+    height: calc((100vh - 116.4px)/5);
   }
 
   .fb-16 {
-    height: calc((100vh - 118px)/6);
+    height: calc((100vh - 116.4px)/6);
   }
 
   .fb-14 {
-    height: calc((100vh - 118px)/7);
+    height: calc((100vh - 116.4px)/7);
   }
 
   .fb-12 {
-    height: calc((100vh - 118px)/8);
+    height: calc((100vh - 116.4px)/8);
   }
 
   .fb-11 {
-    height: calc((100vh - 118px)/9);
+    height: calc((100vh - 116.4px)/9);
   }
 
   .fb-10 {
-    height: calc((100vh - 118px)/10);
+    height: calc((100vh - 116.4px)/10);
   }
 
   .fb-5 {
-    height: calc((100vh - 118px)/15);
+    height: calc((100vh - 116.4px)/15);
   }
 }
 
@@ -1743,7 +1743,7 @@ img {
   margin-bottom: 5px;
   /* height:43vh; */
   /* height:calc((100vh - 103.2px)/2); */
-  height: calc((100vh - 118.4px)/2);
+  height: calc((100vh - 116.4px)/2);
 
 }
 
@@ -2196,7 +2196,7 @@ border-top-left-radius: 0; */
 }
 
 .layout-wrapper {
-  height: calc(100vh - 118.4px);
+  height: calc(100vh - 116.4px);
   /* height: calc(70vh); */
   display: grid;
 
