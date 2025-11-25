@@ -148,8 +148,8 @@ const GroupConfig = () => {
         }
     };
 
-    // UI state for modal and search. Dark mode is fixed.
-    const isDark = true;
+    // UI state for modal and search. Light mode is fixed.
+    const isDark = false;
     const [showAll, setShowAll] = useState(false);
     const [searchTerm, setSearchTerm] = useState("");
 
@@ -171,12 +171,12 @@ const GroupConfig = () => {
             <header className={isDark ? "backdrop-blur-sm bg-gradient-to-r from-blue-800 to-gray-500/10" : "bg-white shadow"}>
                 <div className="max-full mx-auto py-4 px-6 flex items-center justify-between">
                     <div className="flex items-center gap-4">
-                        <div className={isDark ? "p-2 rounded-md bg-gray-700/60" : "p-2 rounded-md bg-indigo-50"}>
+                        <div className={isDark ? "p-2 rounded-md bg-gray-700/60" : "p-2 rounded-md bg-gray-700/60"}>
                             <BiSolidMessageSquareEdit className="text-2xl" />
                         </div>
                         <div>
                             <h1 className="text-lg font-semibold">Group Configuration</h1>
-                            <div className={isDark ? "text-sm text-gray-300" : "text-sm text-gray-600"}>Apply resolution & framerate to the whole group</div>
+                            <div className={isDark ? "text-sm text-gray-300" : "text-sm text-white-600"}>Apply changes to config to the whole group</div>
                         </div>
                     </div>
 
