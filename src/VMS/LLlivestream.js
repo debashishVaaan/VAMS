@@ -268,9 +268,9 @@ export default function LLLive() {
       return {
         id: t.id,
         name: t.name,
-        enabled: true,
-        popup: true,
-        sound: true,
+        enabled: false,
+        popup: false,
+        sound: false,
         preRecordDefault: 0,
         preRecordByCamera: {},
       };
