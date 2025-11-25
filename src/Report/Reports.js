@@ -23,6 +23,7 @@ function Report() {
 
   const [tableData, setData] = useState([]);
   const [cameraData, setCameraData] = useState([]);
+  const [info, setInfo] = useState([]);
   const [eventsData, setEventsData] = useState([]);
   const [startDate, setStartDate] = useState(null);
   const [endDate, setEndDate] = useState(null);
@@ -32,6 +33,39 @@ function Report() {
   const [customRange, setCustomRange] = useState({ start: "", end: "" });
   const [unique, setUniqueUser] = useState([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+
+  // Combined camera info state: merges `cameraData` and `info` by matching `ip_address`.
+  const [cameraInfo, setCameraInfo] = useState([]);
+
+  // Combine cameraData and info by matching `ip_address`.
+  // For each entry in cameraData, if a matching ip_address exists in info,
+  // merge the two objects (info fields merged first, cameraData fields override on conflict).
+  const combineCameraInfo = (cameraDataArr = [], infoArr = []) => {
+    const infoMap = new Map();
+    infoArr.forEach((item) => {
+      if (item && item.ip_address) {
+        infoMap.set(String(item.ip_address).trim(), item);
+      }
+    });
+
+    return cameraDataArr.map((cam) => {
+      if (!cam) return cam;
+      const key = cam.ip_address ? String(cam.ip_address).trim() : null;
+      const matched = key ? infoMap.get(key) : undefined;
+      // Merge matched info into camera entry. Camera data fields remain if keys overlap.
+      return matched ? { ...matched, ...cam } : cam;
+    });
+  };
+
+  // Keep `cameraInfo` in sync whenever `cameraData` or `info` changes.
+  useEffect(() => {
+    try {
+      const combined = combineCameraInfo(cameraData, info);
+      setCameraInfo(combined);
+    } catch (err) {
+      console.error("Error combining camera info:", err);
+    }
+  }, [cameraData, info]);
 
   const apiUrl = localStorage.getItem("api");
 
@@ -68,7 +102,25 @@ function Report() {
         }
       }
     };
+    const getInfo = async () => {
+      try {
+        const { data } = await axios.get(apiUrl + `cameras_info/`);
+        // data.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+        setInfo(data);
+        console.log("Cameras: ", data);
+
+      } catch (error) {
+        if (error.response) {
+          console.error("Server error. Please try again later.");
+        } else if (error.request) {
+          console.error('Caught error:", error.message');
+        } else {
+          console.error("An unknown error occurred. Please try again.");
+        }
+      }
+    };
     getCameraData();
+    getInfo();
   }, [apiUrl]);
 
   useEffect(() => {
@@ -387,12 +439,18 @@ function Report() {
             "User Name",
             "Password",
             "IP",
-            "Latitude",
-            "Longitude",
+            "Lat",
+            "Long",
+            "Manufacturer",
+            "Model",
+            "MAC Address",
+            "Codec",
+            "Resolution",
+            "Frame Rate",
             "Created At",
           ],
         ],
-        body: cameraData.map((data, index) => [
+        body: cameraInfo.map((data, index) => [
           index + 1,
           data.device_name,
           data.username,
@@ -400,6 +458,12 @@ function Report() {
           data.ip_address,
           data.latitude,
           data.longitude,
+          data.manufacturer ? data.manufacturer : "",
+          data.cam_model ? data.cam_model : "",
+          data.mac_address ? data.mac_address : "",
+          data.codec ? data.codec : "",
+          data.resolution ? data.resolution : "",
+          data.frame_rate ? data.frame_rate : "",
           formatDate(data.created_at), // Created At
         ]),
         startY: 70, // Adjusted starting point for the table, just below the second line
@@ -408,7 +472,7 @@ function Report() {
           cellPadding: 2,
           lineColor: [0, 0, 0],
           lineWidth: 0.5,
-          fontSize: 10,
+          fontSize: 6,
           overflow: "linebreak",
         },
         margin: { top: 10 },
