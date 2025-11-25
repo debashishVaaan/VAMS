@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import { BiSolidMessageSquareEdit } from "react-icons/bi";
+import { BiSolidMessageSquareEdit, BiSearch, BiX } from "react-icons/bi";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast, ToastContainer } from "react-toastify";
 
@@ -148,44 +148,70 @@ const GroupConfig = () => {
         }
     };
 
-    // older group edit boilerplate removed — this page now only changes res/frame for whole group
+    // UI state for modal and search. Dark mode is fixed.
+    const isDark = true;
+    const [showAll, setShowAll] = useState(false);
+    const [searchTerm, setSearchTerm] = useState("");
+
+    useEffect(() => {
+        const handleKey = (e) => {
+            if (e.key === "Escape") setShowAll(false);
+        };
+        if (showAll) window.addEventListener("keydown", handleKey);
+        return () => window.removeEventListener("keydown", handleKey);
+    }, [showAll]);
+
+    // (dark mode is fixed; no persistence needed)
+
+    const cameraNames = getGroupCameraNames();
+    const filteredCameraNames = cameraNames.filter((n) => n.toLowerCase().includes(searchTerm.trim().toLowerCase()));
 
     return (
-        <div>
-            <header className="bg-white shadow">
-                <div className="max-full mx-auto py-1 px-5">
-                    <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-                        <BiSolidMessageSquareEdit className="inline text-xl" /> Group Configuration
-                    </h1>
+        <div className={isDark ? "min-h-screen bg-gradient-to-b from-gray-900 to-gray-800 text-gray-100" : "min-h-screen bg-gray-50 text-gray-900"}>
+            <header className={isDark ? "backdrop-blur-sm bg-gradient-to-r from-blue-800 to-gray-500/10" : "bg-white shadow"}>
+                <div className="max-full mx-auto py-4 px-6 flex items-center justify-between">
+                    <div className="flex items-center gap-4">
+                        <div className={isDark ? "p-2 rounded-md bg-gray-700/60" : "p-2 rounded-md bg-indigo-50"}>
+                            <BiSolidMessageSquareEdit className="text-2xl" />
+                        </div>
+                        <div>
+                            <h1 className="text-lg font-semibold">Group Configuration</h1>
+                            <div className={isDark ? "text-sm text-gray-300" : "text-sm text-gray-600"}>Apply resolution & framerate to the whole group</div>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-3" />
                 </div>
             </header>
-            <ToastContainer />
-            <div className="mt-8 m-auto bg-gray-100 p-6 flex items-center justify-center">
-                <div className="w-full max-w-2xl bg-white shadow-md rounded-lg p-6">
-                    <h1 className="text-2xl font-semibold text-gray-700 mb-4">
+
+            <ToastContainer position="top-right" autoClose={3000} theme={isDark ? "dark" : "light"} />
+
+            <div className="mt-10 mx-auto p-6 flex items-center justify-center">
+                <div className={isDark ? "w-full max-w-3xl bg-gray-850/60 shadow-2xl rounded-2xl p-8 border border-gray-700" : "w-full max-w-3xl bg-white shadow-2xl rounded-2xl p-8"}>
+                    <h1 className={isDark ? "text-3xl font-bold text-gray-100 mb-4" : "text-2xl font-semibold text-gray-700 mb-4"}>
                         Edit Group Config
                     </h1>
 
-                    <div className="mb-4">
+                    <div className="mb-6">
                         <label
                             htmlFor="group_name"
-                            className="block text-sm font-medium text-gray-600 mb-1"
+                            className="block text-sm font-medium mb-2"
                         >
                             Group Name
                         </label>
-                        <div>
+                        <div className={isDark ? "text-gray-200 text-lg font-medium" : "text-gray-800 text-lg font-medium"}>
                             {groupName}
                         </div>
                     </div>
 
-                    <div className="mb-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="mb-6 grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div>
-                            <label className="block text-sm font-medium text-gray-600 mb-1">Resolution</label>
-                            <div className="flex gap-2">
+                            <label className="block text-sm font-medium mb-2">Resolution</label>
+                            <div className="flex gap-3">
                                 <select
                                     value={selectedResolution}
                                     onChange={(e) => setSelectedResolution(e.target.value)}
-                                    className="w-full border border-gray-300 rounded-md p-2 bg-white"
+                                    className={isDark ? "w-full border border-gray-700 rounded-lg p-3 bg-gray-900 text-gray-100 transition" : "w-full border border-gray-300 rounded-lg p-3 bg-white transition"}
                                 >
                                     <option value="">Select resolution</option>
                                     <option value="1920x1080">1920x1080</option>
@@ -195,7 +221,7 @@ const GroupConfig = () => {
                                 </select>
                                 <button
                                     onClick={() => changeResAll(selectedResolution)}
-                                    className="px-3 py-2 bg-customBlue text-white rounded-md hover:bg-blue-700"
+                                    className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-blue-500 text-white rounded-lg shadow-md hover:opacity-95 transition"
                                 >
                                     Apply
                                 </button>
@@ -203,24 +229,22 @@ const GroupConfig = () => {
                         </div>
 
                         <div>
-                            <label className="block text-sm font-medium text-gray-600 mb-1">Framerate</label>
-                            <div className="flex gap-2">
+                            <label className="block text-sm font-medium mb-2">Framerate</label>
+                            <div className="flex gap-3">
                                 <select
                                     value={selectedFrame}
                                     onChange={(e) => setSelectedFrame(e.target.value)}
-                                    className="w-full border border-gray-300 rounded-md p-2 bg-white"
+                                    className={isDark ? "w-full border border-gray-700 rounded-lg p-3 bg-gray-900 text-gray-100 transition" : "w-full border border-gray-300 rounded-lg p-3 bg-white transition"}
                                 >
                                     <option value="">Select fps</option>
                                     <option value="10">10</option>
                                     <option value="15">15</option>
                                     <option value="20">20</option>
                                     <option value="25">25</option>
-                                    {/* <option value="30">30</option> */}
-                                    {/* <option value="60">60</option> */}
                                 </select>
                                 <button
                                     onClick={() => changeFrameAll(selectedFrame)}
-                                    className="px-3 py-2 bg-customBlue text-white rounded-md hover:bg-blue-700"
+                                    className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-blue-500 text-white rounded-lg shadow-md hover:opacity-95 transition"
                                 >
                                     Apply
                                 </button>
@@ -228,27 +252,81 @@ const GroupConfig = () => {
                         </div>
                     </div>
 
-                    <div className="mb-4">
-                        <label className="block text-sm font-medium text-gray-600 mb-1">Cameras in this group</label>
-                        <div className="p-3 bg-white border border-gray-200 rounded text-sm text-gray-700">
-                            {getGroupCameraNames().length > 0 ? (
-                                <div>{getGroupCameraNames().length} camera(s) — {getGroupCameraNames().slice(0, 5).join(', ')}{getGroupCameraNames().length > 5 ? ', ...' : ''}</div>
+                    <div className="mb-6">
+                        <div className="flex items-center justify-between mb-3">
+                            <label className="block text-sm font-medium mb-0">Cameras in this group</label>
+                            <div className="text-sm">
+                                <button
+                                    onClick={() => { setShowAll(true); setSearchTerm(""); }}
+                                    className={isDark ? "px-3 py-1 bg-gray-700 rounded-md text-sm shadow" : "px-3 py-1 bg-gray-200 rounded-md text-sm shadow"}
+                                >
+                                    View all ({cameraNames.length})
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className={isDark ? "p-3 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-200" : "p-3 bg-white border border-gray-200 rounded-lg text-sm text-gray-700"}>
+                            {cameraNames.length > 0 ? (
+                                <div className="flex flex-wrap">
+                                    {cameraNames.slice(0, 6).map((n, i) => (
+                                        <span key={i} className={isDark ? "inline-flex items-center px-3 py-1 mr-2 mb-2 text-sm font-medium bg-gray-900 text-gray-100 rounded-full border border-gray-700" : "inline-flex items-center px-3 py-1 mr-2 mb-2 text-sm font-medium bg-white text-gray-700 rounded-full border border-gray-200"}>{n}</span>
+                                    ))}
+                                    {cameraNames.length > 6 && <span className={isDark ? "inline-flex items-center px-3 py-1 mr-2 mb-2 text-sm text-gray-400" : "inline-flex items-center px-3 py-1 mr-2 mb-2 text-sm text-gray-500"}>+{cameraNames.length - 6} more</span>}
+                                </div>
                             ) : (
                                 <div className="text-gray-400">No cameras found in this group</div>
                             )}
                         </div>
                     </div>
 
-                    <div className="flex justify-end space-x-4">
+                    <div className="flex justify-end">
                         <button
                             onClick={() => navigate("/AddGroup")}
-                            className="px-4 py-2 bg-gray-300 text-gray-700 rounded-md hover:bg-gray-400"
+                            className={isDark ? "px-4 py-2 bg-gray-700 text-gray-100 rounded-lg hover:bg-gray-600 transition" : "px-4 py-2 bg-gray-300 text-gray-700 rounded-lg hover:bg-gray-400 transition"}
                         >
                             Back
                         </button>
                     </div>
                 </div>
             </div>
+
+            {showAll && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
+                    <div className="absolute inset-0 bg-black/60" onClick={() => setShowAll(false)} />
+                    <div className={isDark ? "relative w-full max-w-4xl max-h-[80vh] overflow-auto bg-gray-900 rounded-xl p-6 z-60 border border-gray-700 shadow-xl" : "relative w-full max-w-4xl max-h-[80vh] overflow-auto bg-white rounded-xl p-6 z-60 border border-gray-200 shadow-xl"}>
+                        <div className="flex items-center justify-between mb-4">
+                            <h3 className={isDark ? "text-lg font-semibold text-gray-100" : "text-lg font-semibold text-gray-900"}>All cameras in {groupName || 'group'}</h3>
+                            <div className="flex items-center gap-2">
+                                <div className={isDark ? "flex items-center bg-gray-800 rounded-md px-3 py-1" : "flex items-center bg-gray-100 rounded-md px-3 py-1"}>
+                                    <BiSearch className={isDark ? "text-gray-300 mr-2" : "text-gray-500 mr-2"} />
+                                    <input
+                                        value={searchTerm}
+                                        onChange={(e) => setSearchTerm(e.target.value)}
+                                        placeholder="Search cameras"
+                                        className={isDark ? "bg-transparent text-gray-100 outline-none text-sm" : "bg-transparent text-gray-900 outline-none text-sm"}
+                                    />
+                                </div>
+                                <button onClick={() => setShowAll(false)} className={isDark ? "p-2 bg-gray-800 rounded-md" : "p-2 bg-gray-100 rounded-md"}><BiX /></button>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {filteredCameraNames.length > 0 ? filteredCameraNames.map((name, idx) => {
+                                const equip = equipData.find((e) => e.device_name === name) || {};
+                                return (
+                                    <div key={idx} className={isDark ? "p-4 bg-gray-800 rounded-md border border-gray-700 hover:scale-[1.01] transition" : "p-4 bg-gray-50 rounded-md border border-gray-200 hover:scale-[1.01] transition"}>
+                                        <div className={isDark ? "text-sm font-semibold text-gray-100" : "text-sm font-semibold text-gray-900"}>{name}</div>
+                                        <div className={isDark ? "text-xs text-gray-300 mt-1" : "text-xs text-gray-600 mt-1"}>{equip.ip_address || 'IP unknown'}</div>
+                                        <div className={isDark ? "text-xs text-gray-300" : "text-xs text-gray-600"}>{equip.username ? `User: ${equip.username}` : ''}</div>
+                                    </div>
+                                );
+                            }) : (
+                                <div className={isDark ? "text-gray-300" : "text-gray-600"}>No cameras match your search</div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
