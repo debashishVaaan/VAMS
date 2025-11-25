@@ -29,6 +29,7 @@ import { UserActivityProvider } from "./UserActivityContext";
 import { ThemeProvider } from "./ThemeContext";
 import { EventsProvider } from "./EventsContext";
 import GroupEdit from "./VMS/GroupEdit/GroupEdit";
+import GroupConfig from "./VMS/AddGroup/GroupConfig";
 import GroupsList from "./VMS/GroupList/GroupsList";
 import UserActivity from "./VMS/UserActivity";
 import MotionVideo from "./VMS/MotionVideo";
@@ -195,6 +196,16 @@ root.render(
                   <ProtectedRoute>
                     <Navbar />
                     <GroupEdit />
+                    <Footer />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/groupConfig"
+                element={
+                  <ProtectedRoute>
+                    <Navbar />
+                    <GroupConfig />
                     <Footer />
                   </ProtectedRoute>
                 }

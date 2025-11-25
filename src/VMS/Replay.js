@@ -1,6 +1,7 @@
 import React, { useRef } from "react";
 import "../App.css";
 import { useEffect } from "react";
+import { useCallback } from "react";
 import {
   FaExpand,
   FaStepBackward,
@@ -51,7 +52,7 @@ export default function Replay() {
   const permActivityRef = useRef(null);
   const permActionRef = useRef(null);
 
-  const ensurePermission = (moduleName, activityName, action) => {
+  const ensurePermission = useCallback((moduleName, activityName, action) => {
     try {
       if (hasPermission(moduleName, activityName)) {
         console.log("Permission granted");
@@ -61,6 +62,7 @@ export default function Replay() {
     } catch (e) {
       console.error('hasPermission check failed', e);
     }
+    console.log("Permission asking");
     permActionRef.current = action;
     permModuleRef.current = moduleName;
     permActivityRef.current = activityName;
@@ -89,7 +91,7 @@ export default function Replay() {
         theme: "colored",
       }
     );
-  };
+  }, [hasPermission]);
 
   const handlePermResult = (res) => {
     if (res && res.granted) {
@@ -2810,8 +2812,8 @@ export default function Replay() {
       <PermissionRequestModal
         open={permModalOpen}
         onClose={() => setPermModalOpen(false)}
-        moduleName={permModuleRef.current || 'Replay'}
-        activityName={permActivityRef.current || 'View'}
+        moduleName={permModuleRef.current}
+        activityName={permActivityRef.current}
         onResult={handlePermResult}
       />
     </>

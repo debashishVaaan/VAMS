@@ -3,7 +3,7 @@ import React, { useEffect, useState } from "react";
 import "./AddGroup.css";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { AiOutlineVideoCameraAdd } from "react-icons/ai";
-import { faPencilSquare, faTrash } from "@fortawesome/free-solid-svg-icons";
+import { faCogs, faPencilSquare, faS, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { Link, useSearchParams } from "react-router-dom";
 import { usePagination, DOTS } from "../../VidsMap/usePagination";
 import { toast, ToastContainer } from "react-toastify";
@@ -428,6 +428,20 @@ const AddGroup = () => {
                               />
                               <span className="tooltip-text">Delete</span>
                             </button>
+                          </div>
+                          <div className="tooltip-wrapper">
+                            <Link
+                              className="users-page-edit-td"
+                              to="/groupConfig"
+                              state={{ data }}
+                            >
+                              <FontAwesomeIcon
+                                icon={faCogs}
+                                size="1px"
+                              // color="#31708f"
+                              />
+                              <span className="tooltip-text">Config</span>
+                            </Link>
                           </div>
                         </td>
                       </tr>
