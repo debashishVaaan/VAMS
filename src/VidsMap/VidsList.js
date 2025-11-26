@@ -3,6 +3,7 @@ import axios from "axios";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
+  faCogs,
   faPencilSquare,
   faPlus,
   faTrash,
@@ -231,6 +232,13 @@ function VidsList() {
                       >
                         <FontAwesomeIcon icon={faTrash} size="1x" />
                       </button>
+                      <Link
+                        className="vids-page-edit-td"
+                        to="/cameraConfig"
+                        state={{ data }}
+                      >
+                        <FontAwesomeIcon icon={faCogs} size="1x" />
+                      </Link>
                     </td>
                   </tr>
                 ))}

@@ -13,6 +13,7 @@ import Navbar from "./Components/Navbar";
 import NewUser from "./UserRoles/NewUser";
 import VidsList from "./VidsMap/VidsList";
 import VidsEdit from "./VidsMap/VidsEdit";
+import CameraConfig from "./VidsMap/CameraConfig";
 import Reports from "./Report/Reports";
 import Login from "./Components/Login";
 import ProtectedRoute from "./Components/ProtectedRoute";
@@ -123,6 +124,16 @@ root.render(
                 element={
                   <ProtectedRoute>
                     <VidsEdit />
+                    <Footer />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/cameraConfig"
+                element={
+                  <ProtectedRoute>
+                    <Navbar />
+                    <CameraConfig />
                     <Footer />
                   </ProtectedRoute>
                 }
