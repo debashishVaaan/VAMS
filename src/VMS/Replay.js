@@ -1,50 +1,48 @@
-import React, { useRef } from "react";
-import "../App.css";
-import { useEffect } from "react";
-import { useCallback } from "react";
+import React, { useRef, useEffect, useCallback, useState } from "react";
+import axios from "axios";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faArrowLeft,
+  faCamera,
+  faRectangleXmark,
+  faSpinner,
+  faSquare,
+  faTh,
+} from "@fortawesome/free-solid-svg-icons";
 import {
   FaExpand,
   FaStepBackward,
   FaStepForward,
   FaVideo,
-} from "react-icons/fa";
-import { useState } from "react";
-import axios from "axios";
-import { FaFastForward, FaFastBackward, FaPlay, FaPause } from "react-icons/fa";
-import { logActivity } from "../logActivity";
-import {
-  FaArrowDown,
-  FaCamera,
-  FaChevronDown,
+  FaFastForward,
+  FaFastBackward,
+  FaPlay,
+  FaPause,
   FaMoon,
   FaSun,
 } from "react-icons/fa";
-import { faTh } from "@fortawesome/free-solid-svg-icons";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import "./custom-calendar.css";
-import ArchiveModal from './ArchiveModal'
-import {
-  faArrowLeft,
-  faArrowRight,
-  faCamera,
-  faRectangleXmark,
-  faSpinner,
-  faSquare,
-  faStepBackward,
-  faStepForward,
-  faTableCellsLarge,
-} from "@fortawesome/free-solid-svg-icons";
-import { faTableCells } from "@fortawesome/free-solid-svg-icons";
-import Navbar from "../Components/Navbar";
-import { MdDeleteForever } from "react-icons/md";
 import Calendar from "react-calendar";
-import { usePermission } from "../PermissionContext";
-import PermissionRequestModal from "../Components/PermissionRequestModal";
 import { toast } from "react-toastify";
+
+import "../App.css";
+import "./custom-calendar.css";
+import Navbar from "../Components/Navbar";
+import ArchiveModal from "./ArchiveModal";
+import PermissionRequestModal from "../Components/PermissionRequestModal";
+import { usePermission } from "../PermissionContext";
+import { logActivity } from "../logActivity";
+
+// Constants - moved outside component to avoid recreation on each render
+const MONTH_NAMES = {
+  1: "Jan", 2: "Feb", 3: "Mar", 4: "Apr", 5: "May", 6: "Jun",
+  7: "Jul", 8: "Aug", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dec"
+};
+
+const MAX_VIDEO_SLOTS = 6;
+const GRID_SIZE_4 = 4;
 
 export default function Replay() {
   const [selectedDate, setSelectedDate] = useState(new Date());
-  const [selectedDate2, setSelectedDate2] = useState(new Date());
 
   const { hasPermission } = usePermission();
   const [permModalOpen, setPermModalOpen] = useState(false);
@@ -116,21 +114,13 @@ export default function Replay() {
 
   let set = useRef(new Set());
 
-  const [datetime, setDatetime] = useState("");
-  const [exportDate, setExportDate] = useState("");
   const [exportStart, setExportStart] = useState("");
   const [tag, setTag] = useState("Default");
   const [exportEnd, setExportEnd] = useState("");
   const [currentCount, setCurrentCount] = useState(0);
 
-  // const [gamepad, setGamepad] = useState(null);
-
-  // const [bookmarkFlag, setBookmarFlag] = useState(false)
-
   const [cameraList, setCameraList] = useState([]);
-  const [flag, setFlag] = useState(false);
   const [cameraName, setCameraName] = useState("");
-  const [videoList, setVideoList] = useState([]);
   const [bookmarkList, setBookmarkList] = useState([
     [],
     [],
@@ -149,6 +139,7 @@ export default function Replay() {
   ]);
   const [vidListsarr, setVidsListarr] = useState([[], [], [], [], [], []]);
   const [grid, setGrid] = useState(1);
+  const gridRef = useRef(1);
   const [isActive, setIsActive] = useState(false);
   const [bookmarkFlag, setbookmarkFlag] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
@@ -186,11 +177,7 @@ export default function Replay() {
     setShowArchive(true);
   }
 
-  //   const [videoList1, setVideoList1] = useState([])
-  //   const [videoList2, setVideoList2] = useState([])
-  //   const [videoList3, setVideoList3] = useState([])
-  //   const [videoList4, setVideoList4] = useState([])
-  let currvid = 0;
+
 
   const handleClick = (event) => {
     // 👇️ toggle isActive state on click
@@ -198,79 +185,31 @@ export default function Replay() {
   };
 
   const handleDateChange = (date) => {
-    console.log(date);
     setSelectedDate(date);
-    setExportDate(date);
     filterbyDate(date);
-    console.log("Selected date:", date);
   };
-
-  const handleDateChange2 = (date) => {
-    // const selectedDate = new Date(e.target.value)
-    // setDatetime(selectedDate)
-    setSelectedDate(date);
-  };
-  var map = new Map();
-  map.set(1, "Jan");
-  map.set(2, "Feb");
-  map.set(3, "Mar");
-  map.set(4, "Apr");
-  map.set(5, "May");
-  map.set(6, "Jun");
-  map.set(7, "Jul");
-  map.set(8, "Aug");
-  map.set(9, "Sep");
-  map.set(10, "Oct");
-  map.set(11, "Nov");
-  map.set(12, "Dec");
 
   async function getCamerasList() {
     try {
-      const groupData = await axios
-        .get(apiDjango + "camera_group_list/")
-        .catch((res) => {
-          console.log(res);
-        });
+      const groupData = await axios.get(apiDjango + "camera_group_list/");
+      if (!groupData?.data) return;
 
-      setCameraList(() => {
-        let retlist = [];
-        try {
-          groupData.data.map((group) => {
-            if (group.all_cameras_group) {
-              group.all_cameras.map((device) => {
-                retlist.push(device.device_name);
-              });
-            }
+      const cameras = [];
+      groupData.data.forEach((group) => {
+        if (group.all_cameras_group) {
+          group.all_cameras.forEach((device) => {
+            cameras.push(device.device_name);
           });
-        } catch (e) {
-          console.log(e);
         }
-        return retlist;
       });
-      console.log("List is" + cameraList);
-      // setGroups(groupData.data)
-      console.log(groupData.data);
+      setCameraList(cameras);
     } catch (e) {
-      console.log(e);
+      console.error("Failed to fetch camera list:", e);
     }
-    // const data = await axios.get('http://127.0.0.1:8080/Recordings')
-    // const data = axios.get(apiUrl+'Recordings/').then((res) => {
-
-    //     console.log(res)
-    //     setCameraList(cameraList => {
-
-    //         return [...res.data]
-    //     })
-    //     console.log('hi')
-    //     console.log(cameraList)
-    // }).catch(e=>{console.log(e)})
   }
 
   function dragStartHandle(ev) {
-    // ev.preventDefault()
     const dd = ev.target.getElementsByTagName("span");
-    // flagForVideoDrag = false
-    // flagForGroupDrag = false
     ev.dataTransfer.setData("text", dd[0].innerText);
   }
 
@@ -280,37 +219,27 @@ export default function Replay() {
 
   function dropHandler(ev) {
     const camera = ev.dataTransfer.getData("text");
-    let id = ev.target.id;
-    let id_number = id[id.length - 1];
-    console.log(camera + " " + id_number);
+    const id = ev.target.id;
+    const id_number = parseInt(id[id.length - 1]) - 1;
     setCameraName(camera);
-    getVideoList(camera, parseInt(id_number) - 1);
+    getVideoList(camera, id_number);
   }
 
   function getVideoList(cameraName, count = videoCount) {
     logActivity("Replay viewed for camera: " + cameraName);
-    // let url = 'http://127.0.0.1:8080/Recordings/' + cameraName
-    let url = apiUrl + "Recordings/" + cameraName;                             // videos list
-    let url2 = apiUrl + "Archive/" + cameraName;                 // bookmarks list
-    const data = axios
-      .get(url)
-      .then((res) => {
-        console.log("searched video list");
-        // if (videoCount == 0 && videoList.length == 0) setVidsarr(() => { return res.data })
-        // else if (videoCount == 3 && videoList.length != 0) setVidsarr(() => { return res.data })
-        // else if (videoCount == 0) setVidsarr(() => { return res.data })
-        // else if (videoCount == 1) setVidsarr(() => { return res.data })
-        // else if (videoCount == 2) setVidsarr(() => { return res.data })
+    const url = apiUrl + "Recordings/" + cameraName;
+    const url2 = apiUrl + "Archive/" + cameraName;
 
+    axios.get(url)
+      .then((res) => {
         const uniqueDates = [
           ...new Set(
             res.data.map((filename) => {
-              // Extract date part from filename (e.g., '20241122T123000.mp4' -> '2024-11-22')
-              const datePart = filename.substring(0, 8); // Extract '20241122'
-              const day = datePart.substring(6, 8); // Extract '22'
-              const month = datePart.substring(4, 6); // Extract '11'
-              const year = datePart.substring(0, 4); // Extract '2024'
-              return `${day}-${month}-${year}`; // Format to 'dd-mm-yyyy'
+              const datePart = filename.substring(0, 8);
+              const day = datePart.substring(6, 8);
+              const month = datePart.substring(4, 6);
+              const year = datePart.substring(0, 4);
+              return `${day}-${month}-${year}`;
             })
           ),
         ];
@@ -318,12 +247,9 @@ export default function Replay() {
           let temp = [...recordingDates];
           temp[count] = uniqueDates;
           return temp;
-        }); // Dates used for marking on the calendar
-
-        setVideoList(() => {
-          return res.data;
         });
-        let sorted = res.data.sort();
+
+        const sorted = res.data.sort();
         setFilteredList((vidsarr) => {
           let temp = [...vidsarr];
           temp[count] = sorted;
@@ -335,73 +261,50 @@ export default function Replay() {
           temp[count] = sorted;
           return temp;
         });
-        // filterbyDate(Date.now())
-        // console.log(res.data)
       })
       .catch((e) => {
-        console.log(e);
+        console.error("Failed to fetch recordings:", e);
       });
 
     axios.get(url2).then(res => {
-      let sorted = res.data.sort();
+      const sorted = res.data.sort();
       setBookmarkList((vidsarr) => {
         let temp = [...vidsarr];
         temp[count] = sorted;
         return temp;
-      })
+      });
     }).catch((e) => {
-      console.log(e)
-    })
-    // filterbyDate(document.getElementById("by-date"))/
-    // console.log(data.data)
+      console.error("Failed to fetch bookmarks:", e);
+    });
   }
 
   const filterbyDate = (date) => {
-    // const search = document.getElementById('by-date-2')
     const query = convertDateToVideoName(date).split("T")[0].slice(0, 8);
-    // let date = convertDateToVideoName(selectedDate)
-    // console.log(date)
-    // const query = selectedDate;
-    // console.log(search.value)
-
-    var updatedList = [...vidListsarr];
-    // console.log(updatedList)
-    // updatedList[videoCount] = updatedList[videoCount].filter((item) => {
-    //     if ((item.split('T')[0].slice(0, 4) + '-' + item.split('T')[0].slice(4, 6) + '-' + item.split('T')[0].slice(6, 8))
-    //         .toLowerCase().includes(query.toLowerCase()))
-    //         return item;
-    // })
-    for (let i = 0; i < 4; i++) {
-      if (updatedList[i]) {
-        updatedList[i] = updatedList[i].filter((item) => {
-          if (
-            item
-              .split("T")[0]
-              .slice(0, 8)
-              .toLowerCase()
-              .includes(query.toLowerCase())
-          )
-            return item;
-        });
-      }
-    }
-    console.log(updatedList);
+    const updatedList = vidListsarr.map((list) => {
+      if (!list) return [];
+      return list.filter((item) =>
+        item.split("T")[0].slice(0, 8).toLowerCase().includes(query.toLowerCase())
+      );
+    });
     setFilteredList(updatedList);
   };
 
   const clearSearch = () => {
     const search = document.getElementById("by-date-2");
-    search.value = "";
+    if (search) search.value = "";
     setFilteredList([...vidListsarr]);
   };
 
   useEffect(() => {
     getCamerasList();
-    // getVideoList(cameraName);
   }, []);
 
+  // Keep gridRef in sync with grid state
+  useEffect(() => {
+    gridRef.current = grid;
+  }, [grid]);
+
   const [videoCount, setVideoCount] = useState(0);
-  const [sidebarvids, setSidebarVids] = useState([[], [], [], []]);
   const [vidLoadArr, setVidLoadArr] = useState([
     false,
     false,
@@ -412,16 +315,6 @@ export default function Replay() {
   ]);
 
   function playvideo(videoName, synchro = true, camera, count) {
-    // if(synchro){
-    //         for (let j = 0; j < ((grid + 1) * (grid + 1)); j++) {
-    //             playvideo(videoName, false, document.getElementById('cen-'+(j+1)).innerText, j)
-    //         }
-    //         return
-    // }
-    // else{
-
-    // }
-
     let video = document.getElementById("hls-" + parseInt(count + 1));
     let videoplayerx = document.getElementById(
       "hls-" + parseInt(count + 1) + "x"
@@ -433,85 +326,14 @@ export default function Replay() {
       "src",
       apiUrl + "Archive/" + camera + "/" + videoName
     );
-    console.log("apiurl is " + apiUrl);
     video.load();
     video.addEventListener("canplay", () => {
       video.play();
     });
-
-    // if (flag == true) {
-    //     const video = document.getElementById('hls-' + parseInt(videoCount + 1))
-    //     video.setAttribute('src', apiUrl+'Recordings/' + cameraName + '/' + videoName)
-    //     console.log('apiurl is '+ apiUrl)
-    //     video.load();
-    //     video.addEventListener('canplay',()=>{
-    //         video.play();
-    //     })
-    // }
-    // // console.log("cameraname:" + cameraName)
-    // // console.log(" videCount" + videoCount)
-    // // console.log(videoName)
-    // // const video = document.getElementById('hls-' + parseInt(videoCount + 1))
-    // // video.pause();
-    // // video.removeAttribute('src')
-    // // video.load();
-    // // video.setAttribute('src', 'http://127.0.0.1:8080/Recordings/' + cameraName + '/' + videoName)
-    // // video.load();
-    // // video.play();
-    // else if (videoCount == 0) {
-    //     // if (vidLoadArr[videoCount]) {
-    //     //     console.log(videoName)
-    //     //     const video = document.getElementById('hls-' + parseInt(6))
-    //     //     video.pause();
-    //     //     video.removeAttribute('src')
-    //     //     video.load();
-    //     //     video.setAttribute('src', 'http://127.0.0.1:8080/Recordings/' + cameraName + '/' + videoName)
-    //     //     video.load();
-    //     //     video.play();
-    //     // }
-    //     {
-    //         // setVidLoadArr(vidLoadArr => {
-    //         //     let tempArr = vidLoadArr;
-    //         //     tempArr[videoCount] = true;
-    //         //     return tempArr
-    //         // })
-    //         const video = document.getElementById('hls-' + parseInt(6))
-    //         video.setAttribute('src', apiUrl+'Recordings/' + cameraName + '/' + videoName)
-    //         video.load();
-    //         video.addEventListener('canplay',()=>{
-    //             video.play();
-    //         })
-    //     }
-    // }
-    // // else if (vidLoadArr[videoCount]) {
-    // //     console.log(videoName)
-    // //     const video = document.getElementById('hls-' + parseInt(videoCount+1))
-    // //     video.pause();
-    // //     video.removeAttribute('src')
-    // //     video.load();
-    // //     video.setAttribute('src', 'http://127.0.0.1:8080/Recordings/' + cameraName + '/' + videoName)
-    // //     video.load();
-    // //     video.play();
-    // // }
-    // else {
-    //     // setVidLoadArr(vidLoadArr => {
-    //     //     let tempArr = vidLoadArr;
-    //     //     tempArr[videoCount] = true;
-    //     //     return tempArr
-    //     // })
-    //     const video = document.getElementById('hls-' + parseInt(videoCount))
-    //     video.setAttribute('src', apiUrl+'Recordings/' + cameraName + '/' + videoName)
-    //     video.load();
-    //     video.addEventListener('canplay',()=>{
-    //         video.play();
-    //     })
-    // }
   }
 
   function convertVideoNameToDate(videoName) {
     const dateTimeString = videoName;
-
-    // Extract parts of the string
     const year = dateTimeString.slice(0, 4);
     const month = dateTimeString.slice(4, 6) - 1; // Months are 0-indexed in JavaScript Date
     const day = dateTimeString.slice(6, 8);
@@ -519,65 +341,21 @@ export default function Replay() {
     const minutes = dateTimeString.slice(11, 13);
     const seconds = dateTimeString.slice(13, 15);
 
-    // Create a Date object
-    const dateTime = new Date(year, month, day, hours, minutes, seconds);
-
-    return dateTime; // Logs the Date object
+    return new Date(year, month, day, hours, minutes, seconds);
   }
 
   function convertDateToVideoName(date) {
-    // return (date.toISOString().replaceAll(":", "").replaceAll("-", "").replace(".000Z", ""))
-    let year = date.getFullYear();
-    let month = date.getMonth() + 1;
-    // console.log(month)
-    if (month.toString().length == 1) {
-      month = "0" + month.toString();
-    }
-    let day = date.getDate();
-    if (day.toString().length == 1) {
-      day = "0" + day.toString();
-    }
-    let hours = date.getHours();
-    if (hours.toString().length == 1) {
-      hours = "0" + hours.toString();
-    }
-    let minutes = date.getMinutes();
-    if (minutes.toString().length == 1) {
-      minutes = "0" + minutes.toString();
-    }
-    // console.log(date)
-    // console.log(year + month + day + "T" + hours + minutes)
-    return (
-      year.toString() +
-      month.toString() +
-      day.toString() +
-      "T" +
-      hours.toString() +
-      minutes.toString()
-    );
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    const hours = String(date.getHours()).padStart(2, "0");
+    const minutes = String(date.getMinutes()).padStart(2, "0");
+    return `${year}${month}${day}T${hours}${minutes}`;
   }
 
-  // function updateDatetime(e) {
-  //     const selectedDate = new Date(e.target.value)
-  //     setDatetime(selectedDate)
-  //     console.log("selected date is " + selectedDate)
-  // }
-
   function updateDatetime(e) {
-    const timeValue = e.target.value; // format will be "HH:MM"
-    const [hours, minutes] = timeValue.split(":");
-
-    // Extract just the date part from the Date object and combine with time
-    setDatetime(
-      new Date(
-        selectedDate.getFullYear(),
-        selectedDate.getMonth(),
-        selectedDate.getDate(),
-        parseInt(hours),
-        parseInt(minutes)
-      )
-    );
-    // console.log("selected date is " + selected)
+    // Time value is read directly from the input in startPlaying()
+    // This handler is kept for potential future use
   }
 
   function startPlaying(date) {
@@ -586,7 +364,7 @@ export default function Replay() {
       inputDateTime = date;
     } else {
       const jumpTime = document.getElementById("jump-time");
-      const timeValue = jumpTime.value; // format will be "HH:MM"
+      const timeValue = jumpTime.value;
       const [hours, minutes] = timeValue.split(":");
       inputDateTime = new Date(
         selectedDate.getFullYear(),
@@ -596,42 +374,28 @@ export default function Replay() {
         parseInt(minutes)
       );
     }
-    // let durationArr = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    let durationArr = [0, 0, 0, 0];
-    durationArr[0] = 0;
 
-    console.log("entered function");
+    let durationArr = [0, 0, 0, 0];
+
     for (let j = 0; j < (grid + 1) * (grid + 1); j++) {
-      console.log("strting for loop");
       for (let i = 0; i <= 30; i++) {
         let timeToCheck = inputDateTime.valueOf() - i * 60 * 1000;
         let videoToCheck = convertDateToVideoName(new Date(timeToCheck));
-        // console.log(videoToCheck)
         let ans = vidListsarr[j].filter((vid) => {
           let videochecker = vid.slice(0, -6);
-          // console.log(videoToCheck + " " + videochecker)
-          return videoToCheck.localeCompare(videochecker) == 0;
+          return videoToCheck.localeCompare(videochecker) === 0;
         });
-        console.log("inside filter" + ans);
 
         if (ans.length >= 1 && vidLoadArr[j]) {
           let val = j;
           let videoName = ans;
-          console.log("ans is " + ans);
           let videochecker = ans[0].slice(0, -6);
-          // console.log("videochecker is " + videochecker)
           let minutes = videochecker.slice(11, 13);
           let seconds = ans[0].slice(-6, -4);
-          console.log("seconds are " + seconds);
-          // console.log("seconds are " + seconds)
-          // console.log("minutes to subtract " + inputDateTime.getMinutes())
-          // console.log("minutes are " + minutes)
           let duration = inputDateTime.getMinutes() - minutes;
-          console.log(inputDateTime.getMinutes() + " and " + minutes);
-          // console.log("duration is " + parseInt(seconds + duration * 60))
-          duration = parseInt(parseInt(duration * 60) + parseInt(seconds)); //should be duration*60 + seconds
-          console.log("duration is " + duration);
+          duration = parseInt(parseInt(duration * 60) + parseInt(seconds));
           durationArr[j] = duration;
+
           let videoplayer = document.getElementById("hls-" + parseInt(val + 1));
           let videoplayerx = document.getElementById(
             "hls-" + parseInt(val + 1) + "x"
@@ -645,23 +409,11 @@ export default function Replay() {
           videoplayer.controls = false;
           const nextVideo = videoName;
           const center = document.getElementById("cen-" + parseInt(val + 1));
-          // nextSourceElement.setAttribute('src', 'http://127.0.0.1:8080/Recordings/' + center.innerText + '/' + nextVideo);
-          console.log("inside");
           videoplayerx.pause();
-
           videoplayerx.removeAttribute("src");
-          // videoplayer.load();
           videoplayerx.setAttribute(
             "src",
             apiUrl + "Recordings/" + center.innerText + "/" + nextVideo
-          );
-          console.log(
-            "next source is = " +
-            apiUrl +
-            "Recordings/" +
-            center.innerText +
-            "/" +
-            nextVideo
           );
           videoplayerx.load();
           const oldSeekbar = document.getElementById("custom-seekbar-" + val);
@@ -669,13 +421,13 @@ export default function Replay() {
           const span = document.createElement("span");
           newSeekbar.id = "custom-seekbar-" + val;
           newSeekbar.appendChild(span);
-          oldSeekbar.parentNode.replaceChild(newSeekbar, oldSeekbar);
+          if (oldSeekbar?.parentNode) {
+            oldSeekbar.parentNode.replaceChild(newSeekbar, oldSeekbar);
+            // Clear the listener ref so it can be re-added to the new element
+            seekbarListenersRef.current.delete("custom-seekbar-" + val);
+          }
 
           videoplayerx.addEventListener("canplay", () => {
-            let temp = videoplayer.id;
-            // console.log("id to be of x is" + temp)
-            // videoplayer.id = videoplayerx.id
-            // videoplayerx.id = temp
             videoplayerx.classList.remove("hidden");
             videoplayer.classList.add("hidden");
             videoplayer.pause();
@@ -684,11 +436,10 @@ export default function Replay() {
           });
           i = 31;
         }
-
-        // let videochecker = vidListsarr[i].substring(0,vidListsarr[i].length-6)
       }
     }
-    durationArr.map((duration, index) => {
+
+    durationArr.forEach((duration, index) => {
       try {
         let videoplayer = document.getElementById("hls-" + parseInt(index + 1));
         let videoplayerx = document.getElementById(
@@ -700,22 +451,16 @@ export default function Replay() {
           videoplayerx = temp;
         }
         if (vidLoadArr[index]) {
-          console.log("adding " + duration);
           videoplayerx.currentTime = duration;
         }
       } catch (e) {
-        console.log(e);
+        console.error(e);
       }
     });
   }
 
   function addVideo(camera, videos, count = videoCount) {
     ensurePermission("Replay", "View", () => {
-      console.log("apiurl is " + apiUrl);
-
-      setFlag(false);
-      console.log("event.target.value = " + camera);
-      currvid = count;
       const center = document.getElementById("cen-" + parseInt(count + 1));
       center.innerText = camera;
       let video = document.getElementById("hls-" + parseInt(count + 1));
@@ -726,7 +471,6 @@ export default function Replay() {
         video = videoplayerx;
       }
       if (vidLoadArr[count]) {
-        // const video = document.getElementById('hls-' + parseInt(videoCount + 1))
         video.pause();
         video.removeAttribute("src");
         video.load();
@@ -742,18 +486,12 @@ export default function Replay() {
         setCurrentCount(count % 4);
         return;
       }
-      // setSidebarVids(sidebarvids =>{
-      //     let tempsidebarvids = sidebarvids
-      //     tempsidebarvids[videoCount] = videos
-      //     return tempsidebarvids
-      // });
-      console.log("camera name = " + camera);
+
       setVidLoadArr((vidLoadArr) => {
         let tempArr = vidLoadArr;
         tempArr[count] = true;
         return tempArr;
       });
-      // const video = document.getElementById('hls-' + parseInt(videoCount + 1))
       video.setAttribute(
         "src",
         apiUrl + "Recordings/" + camera + "/" + videos[0]
@@ -768,64 +506,70 @@ export default function Replay() {
   }
 
   function removeVideo(videoC) {
-    console.log("removing");
-    if (vidLoadArr[videoC]) {
-      setVidLoadArr((vidLoadArr) => {
-        let tempArr = vidLoadArr;
-        tempArr[videoC] = false;
-        return tempArr;
-      });
-      setVidsListarr((vidsarr) => {
-        let temp = [...vidsarr];
-        temp[videoC] = [];
-        return temp;
-      });
-      setFilteredList((filteredList) => {
-        let temp = [...filteredList];
-        temp[videoC] = [];
-        return temp;
-      });
-      setBookmarkList((list) => {
-        let temp = [...list];
-        temp[videoC] = []
-        return temp
-      })
+    if (!vidLoadArr[videoC]) return;
 
-      // vidLoadArr[videoC-1] = false;
-      // videoplayer.parentNode.replaceChild(newVideoPlayer, videoplayer);
-      // <div id="custom-seekbar-0">
-      const oldSeekbar = document.getElementById("custom-seekbar-" + videoC);
-      const newSeekbar = document.createElement("div");
-      const span = document.createElement("span");
-      newSeekbar.id = "custom-seekbar-" + videoC;
-      newSeekbar.appendChild(span);
+    setVidLoadArr((vidLoadArr) => {
+      let tempArr = [...vidLoadArr];
+      tempArr[videoC] = false;
+      return tempArr;
+    });
+    setVidsListarr((vidsarr) => {
+      let temp = [...vidsarr];
+      temp[videoC] = [];
+      return temp;
+    });
+    setFilteredList((filteredList) => {
+      let temp = [...filteredList];
+      temp[videoC] = [];
+      return temp;
+    });
+    setBookmarkList((list) => {
+      let temp = [...list];
+      temp[videoC] = [];
+      return temp;
+    });
+    setRecordingDates((dates) => {
+      let temp = [...dates];
+      temp[videoC] = [];
+      return temp;
+    });
+    // Reset seekbar
+    const oldSeekbar = document.getElementById("custom-seekbar-" + videoC);
+    const newSeekbar = document.createElement("div");
+    const span = document.createElement("span");
+    newSeekbar.id = "custom-seekbar-" + videoC;
+    newSeekbar.appendChild(span);
+    if (oldSeekbar?.parentNode) {
       oldSeekbar.parentNode.replaceChild(newSeekbar, oldSeekbar);
+      // Clear the listener ref so it can be re-added to the new element
+      seekbarListenersRef.current.delete("custom-seekbar-" + videoC);
+    }
 
-      // setVideoCount(videoC)
-      let video = document.getElementById("hls-" + parseInt(videoC + 1));
-      let videoplayerx = document.getElementById(
-        "hls-" + parseInt(videoC + 1) + "x"
-      );
-      if (video.classList.contains("hidden")) {
-        let temp = video;
-        video = videoplayerx;
-        videoplayerx = temp;
-      }
-      // const video = document.getElementById('hls-' + parseInt(videoC + 1))
-      const center = document.getElementById("cen-" + parseInt(videoC + 1));
-      center.innerText = "";
+    // Clear video elements
+    let video = document.getElementById("hls-" + parseInt(videoC + 1));
+    let videoplayerx = document.getElementById(
+      "hls-" + parseInt(videoC + 1) + "x"
+    );
+    if (video?.classList.contains("hidden")) {
+      let temp = video;
+      video = videoplayerx;
+      videoplayerx = temp;
+    }
 
+    const center = document.getElementById("cen-" + parseInt(videoC + 1));
+    if (center) center.innerText = "";
+
+    if (video) {
       video.pause();
       video.removeAttribute("src");
       video.setAttribute("src", "");
       video.load();
-      let time = document.getElementById("time-" + parseInt(videoC));
-      time.innerText = "";
-      console.log(time);
-      setCameraName("");
-      // setRecordingDates([]);
-      return;
     }
+
+    const time = document.getElementById("time-" + parseInt(videoC));
+    if (time) time.innerText = "";
+
+    setCameraName("");
   }
 
   function RenderSideList() {
@@ -853,28 +597,23 @@ export default function Replay() {
                       class="h-4 border z-90 rounded dark:bg-gray-700 border-gray-600 focus:ring-blue-600 ring-offset-gray-800 focus:ring-offset-gray-800"
                     />
                   </div>
-                  {/* <label for="remember" class="ms-2 text-xs font-medium text-gray-900 dark:text-gray-300">Remember me</label> */}
                 </div>
               </td>
               <td
-                // onClick={() => playvideo(videoName, false, cameraName, currentCount)}
                 onClick={() => {
                   startPlaying(convertVideoNameToDate(videoName));
                 }}
               >
                 {videoName.split("T")[0].slice(6, 8) +
                   " " +
-                  map.get(parseInt(videoName.split("T")[0].slice(4, 6))) +
+                  MONTH_NAMES[parseInt(videoName.split("T")[0].slice(4, 6))] +
                   " " +
                   videoName.split("T")[0].slice(0, 4)}
               </td>
-              {/* <td>{videoName.split('T')[1].slice(0, 2) + ':' + videoName.split('T')[1].slice(2, 4) + ' ' + (parseInt(videoName.split('T')[1].slice(0, 2)) < 12 ? 'am' : 'pm')}</td>
-             */}
               <td
                 onClick={() => {
                   startPlaying(convertVideoNameToDate(videoName));
                 }}
-              // onClick={() => playvideo(videoName, false, cameraName, currentCount)}
               >
                 {videoName.split("T")[1].slice(0, 2) +
                   ":" +
@@ -908,28 +647,18 @@ export default function Replay() {
                       class="h-4 border z-90 rounded dark:bg-gray-700 border-gray-600 focus:ring-blue-600 ring-offset-gray-800 focus:ring-offset-gray-800"
                     />
                   </div>
-                  {/* <label for="remember" class="ms-2 text-xs font-medium text-gray-900 dark:text-gray-300">Remember me</label> */}
                 </div>
               </td>
               <td
                 onClick={() => playvideo(videoName, false, cameraName, currentCount)}
-              // onClick={() => {
-              //   startPlaying(convertVideoNameToDate(videoName));
-              // }}
               >
                 {videoName.split("_")[0]}
               </td>
-              {/* <td>{videoName.split('T')[1].slice(0, 2) + ':' + videoName.split('T')[1].slice(2, 4) + ' ' + (parseInt(videoName.split('T')[1].slice(0, 2)) < 12 ? 'am' : 'pm')}</td>
-             */}
               <td
-                // onClick={() => {
-                //   startPlaying(convertVideoNameToDate(videoName));
-                // }}
                 onClick={() => playvideo(videoName, false, cameraName, currentCount)}
               >
                 {videoName.split("_")[1].slice(6, 8) +
                   "/" +
-                  // map.get(parseInt(videoName.split("_")[1].slice(4, 6))) +
                   videoName.split("_")[1].slice(4, 6) +
                   "/" +
                   videoName.split("_")[1].slice(2, 4) + " " +
@@ -943,169 +672,89 @@ export default function Replay() {
       );
 
     }
-
-    // }
     return render;
   }
 
-  //********************************************************** CLAUDE CLOCK CODE HERE****************************************************************************/
-  // useEffect(()=>{
-
-  //     const clockContainer = document.getElementById('clock-container');
-  //     // const timeIndicator = document.getElementById('time-indicator');
-  //     const timeDisplay = document.getElementById('time-display');
-
-  //     function createClockMarkings() {
-  //         const clockMarkings = document.getElementById('clock-markings');
-  //         const totalMinutes = 24 * 60;
-
-  //         for (let i = 0; i < totalMinutes; i++) {
-  //             const isHour = i % 60 === 0;
-  //             if(i % 5 == 0){
-  //                 const mark = document.createElement('div');
-  //                 mark.className = isHour ? 'hour-mark' : 'minute-mark';
-  //                 mark.style.left = `${(i / totalMinutes) * 100}%`;
-  //                 clockMarkings.appendChild(mark);
-  //             }
-
-  //             if (isHour) {
-  //                 const label = document.createElement('div');
-  //                 label.className = 'hour-label';
-  //                 label.textContent = `${i / 60}`.padStart(2, '0');
-  //                 label.style.left = `${(i / totalMinutes) * 100}%`;
-  //                 clockMarkings.appendChild(label);
-  //             }
-  //         }
-  //     }
-
-  //     function handleClockClick(event) {
-  //         const rect = clockContainer.getBoundingClientRect();
-  //         const x = event.clientX - rect.left;
-  //         const percentage = x / rect.width;
-  //         const totalMinutes = 24 * 60;
-  //         const clickedMinutes = Math.floor(percentage * totalMinutes);
-
-  //         const hours = Math.floor(clickedMinutes / 60);
-  //         const minutes = clickedMinutes % 60;
-
-  //         // timeIndicator.style.width = `${percentage * 100}%`;
-  //         timeDisplay.textContent = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
-  //     }
-
-  //     createClockMarkings();
-  //     clockContainer.addEventListener('click', handleClockClick);
-
-  // },[])
-
-  var varDate = new Date();
-  const [timeState, setTimeState] = useState([
-    [varDate.toLocaleTimeString()],
-    [varDate.toLocaleTimeString()],
-    [varDate.toLocaleTimeString()],
-    [varDate.toLocaleTimeString()],
-    [varDate.toLocaleTimeString()],
-    [varDate.toLocaleTimeString()],
-  ]);
-  const [duration, setDuration] = useState([
-    [varDate.toLocaleTimeString()],
-    [varDate.toLocaleTimeString()],
-    [varDate.toLocaleTimeString()],
-    [varDate.toLocaleTimeString()],
-    [varDate.toLocaleTimeString()],
-    [varDate.toLocaleTimeString()],
-  ]);
+  // Track seekbar click listeners to prevent duplicates
+  const seekbarListenersRef = useRef(new Set());
 
   function setIST(val) {
     try {
       const time = document.getElementById("time-" + parseInt(val));
-      const duration = document.getElementById("duration-" + parseInt(val));
-
       let videoplayer = document.getElementById("hls-" + parseInt(val + 1));
       let videoplayerx = document.getElementById(
         "hls-" + parseInt(val + 1) + "x"
       );
-      if (videoplayer.classList.contains("hidden")) {
+      if (videoplayer?.classList.contains("hidden")) {
         videoplayer = videoplayerx;
       }
-      var percentage = (videoplayer.currentTime / videoplayer.duration) * 100;
-      var customSeekbar = document.querySelector(
+      if (!videoplayer) return;
+
+      const percentage = (videoplayer.currentTime / videoplayer.duration) * 100;
+      const customSeekbar = document.querySelector(
         "#custom-seekbar-" + parseInt(val) + " span"
       );
       if (customSeekbar) customSeekbar.style.width = percentage + "%";
-      else return;
 
-      document
-        .getElementById("custom-seekbar-" + parseInt(val))
-        .addEventListener("click", function (e) {
-          var offset = e.currentTarget.getBoundingClientRect();
-          var left = e.pageX - offset.left;
-          var totalWidth = e.currentTarget.clientWidth;
-          var percentage = left / totalWidth;
-          var vidTime = videoplayer.duration * percentage;
-          for (let j = 0; j < (grid + 1) * (grid + 1); j++) {
-            let videoplayerj = document.getElementById(
-              "hls-" + parseInt(j + 1)
-            );
-            let videoplayerjx = document.getElementById(
-              "hls-" + parseInt(j + 1) + "x"
-            );
-            if (videoplayerj.classList.contains("hidden")) {
-              videoplayerj = videoplayerjx;
+      // Add seekbar click listener only once per seekbar
+      const seekbarId = "custom-seekbar-" + parseInt(val);
+      if (!seekbarListenersRef.current.has(seekbarId)) {
+        const seekbar = document.getElementById(seekbarId);
+        if (seekbar) {
+          seekbar.addEventListener("click", function (e) {
+            // Get the current active video player (not the captured reference)
+            let currentPlayer = document.getElementById("hls-" + parseInt(val + 1));
+            let currentPlayerx = document.getElementById("hls-" + parseInt(val + 1) + "x");
+            if (currentPlayer?.classList.contains("hidden")) {
+              currentPlayer = currentPlayerx;
             }
-            console.log("current time to be is " + vidTime);
-            if (vidTime) videoplayerj.currentTime = vidTime;
-          }
-          // console.log("finite value is " + vidTime)
+            if (!currentPlayer || !currentPlayer.duration) return;
 
-          // if (vidTime)
-          //     videoplayer.currentTime = vidTime;
-        });
+            const offset = e.currentTarget.getBoundingClientRect();
+            const left = e.pageX - offset.left;
+            const totalWidth = e.currentTarget.clientWidth;
+            const pct = left / totalWidth;
+            const vidTime = currentPlayer.duration * pct;
+            // Use gridRef.current to get the latest grid value
+            const currentGrid = gridRef.current;
+            for (let j = 0; j < (currentGrid + 1) * (currentGrid + 1); j++) {
+              let playerj = document.getElementById("hls-" + parseInt(j + 1));
+              let playerjx = document.getElementById("hls-" + parseInt(j + 1) + "x");
+              if (playerj?.classList.contains("hidden")) {
+                playerj = playerjx;
+              }
+              if (vidTime && playerj && playerj.currentSrc) playerj.currentTime = vidTime;
+            }
+          });
+          seekbarListenersRef.current.add(seekbarId);
+        }
+      }
 
-      // const currvidTime  = event.target.currentSrc;
+      // Update time display
       const currvidTime = videoplayer.currentSrc.slice(-19);
       const vidDuration = videoplayer.duration;
-      //   console.log("currvidTime " + currvidTime)
-      varDate.setHours(parseInt(currvidTime.split("T")[1].slice(0, 2)));
-      // console.log("hours = "+ currvidTime.split('T')[1].slice(0, 2))
-      varDate.setMinutes(parseInt(currvidTime.split("T")[1].slice(2, 4)));
-      varDate.setSeconds(parseInt(currvidTime.split("T")[1].slice(4, 6)));
-      // console.log("varDate= " + varDate)
-      let forDuration = new Date(varDate);
-      var timeinseconds = videoplayer.currentTime;
+      const varDate = new Date();
+      varDate.setHours(parseInt(currvidTime.split("T")[1]?.slice(0, 2) || 0));
+      varDate.setMinutes(parseInt(currvidTime.split("T")[1]?.slice(2, 4) || 0));
+      varDate.setSeconds(parseInt(currvidTime.split("T")[1]?.slice(4, 6) || 0));
+
+      const forDuration = new Date(varDate);
+      const timeinseconds = videoplayer.currentTime;
 
       forDuration.setHours(forDuration.getHours() + vidDuration / 60 / 60);
       forDuration.setMinutes(forDuration.getMinutes() + vidDuration / 60);
       forDuration.setSeconds(forDuration.getSeconds() + (vidDuration % 60));
-      // var timeinseconds = event.target.currentTime
-      // console.log(forDuration)
 
-      // console.log(varDate.getSeconds()+(timeinseconds%60))
       varDate.setHours(varDate.getHours() + timeinseconds / 60 / 60);
       varDate.setMinutes(varDate.getMinutes() + timeinseconds / 60);
       varDate.setSeconds(varDate.getSeconds() + (timeinseconds % 60));
-      // console.log(varDate.getSeconds()+'v')
-      // setTimeState(varDate.toLocaleTimeString())
-      // setTimeState(timestate=>{
-      //     var temp = timestate
-      //     temp[val]=varDate.toLocaleTimeString()
-      //     console.log(temp[val])
-      //     return temp
-      // })
-      // console.log(varDates)
-      time.innerText =
-        varDate.toLocaleTimeString() + "/" + forDuration.toLocaleTimeString();
-      // console.log("inner text = "+varDate.toLocaleTimeString() + "/" + forDuration.toLocaleTimeString())
-      // setDuration(forDuration.toLocaleTimeString())
-      // setDuration(duration=>{
-      //     var temp = duration
-      //     temp[val] = forDuration.toLocaleTimeString()
-      //     return temp
-      // })
-      // console.log(dateState.getSeconds())
+
+      if (time) {
+        time.innerText = varDate.toLocaleTimeString() + "/" + forDuration.toLocaleTimeString();
+      }
     } catch (e) {
-      console.log(e);
+      console.error(e);
     }
-    // console.log(dateState.getSeconds())
   }
 
   function prevfunction(val) {
@@ -1115,55 +764,42 @@ export default function Replay() {
       }
       return;
     }
-    console.log("prev");
+
     let videoplayer = document.getElementById("hls-" + parseInt(val + 1));
     let videoplayerx = document.getElementById(
       "hls-" + parseInt(val + 1) + "x"
     );
-    if (videoplayer.classList.contains("hidden")) {
+    if (videoplayer?.classList.contains("hidden")) {
       let temp = videoplayer;
       videoplayer = videoplayerx;
       videoplayerx = temp;
     }
+    if (!videoplayer || !videoplayerx) return;
+
     videoplayerx.controls = false;
     videoplayer.controls = false;
     const currentsource = videoplayer.currentSrc;
     const currentIndex = vidListsarr[val].indexOf(currentsource.split("/")[5]);
-    console.log(currentIndex);
     const nextIndex = currentIndex - 1;
 
     if (nextIndex >= 0) {
       const nextVideo = vidListsarr[val][nextIndex];
       const center = document.getElementById("cen-" + parseInt(val + 1));
       videoplayerx.removeAttribute("src");
-      // videoplayer.load();
       videoplayerx.setAttribute(
         "src",
         apiUrl + "Recordings/" + center.innerText + "/" + nextVideo
       );
-      console.log(
-        "next source is = " +
-        apiUrl +
-        "Recordings/" +
-        center.innerText +
-        "/" +
-        nextVideo
-      );
       videoplayerx.load();
 
       videoplayerx.addEventListener("canplay", () => {
-        // console.log("id to be of x is" + temp)
         videoplayerx.classList.remove("hidden");
         videoplayer.classList.add("hidden");
         videoplayer.removeAttribute("src");
         videoplayerx.play();
-        // videoplayerx.removeEventListener('camplay')
         videoplayer.load();
-      });
+      }, { once: true });
     }
-    // if (val + 1 < ((grid + 1) * (grid + 1))) {
-    //   prevfunction(val + 1)
-    // }
   }
 
   async function endfunction(val) {
@@ -1173,160 +809,43 @@ export default function Replay() {
       }
       return;
     }
-    console.log("ended");
+
     let videoplayer = document.getElementById("hls-" + parseInt(val + 1));
     let videoplayerx = document.getElementById(
       "hls-" + parseInt(val + 1) + "x"
     );
-    if (videoplayer.classList.contains("hidden")) {
+    if (videoplayer?.classList.contains("hidden")) {
       let temp = videoplayer;
       videoplayer = videoplayerx;
       videoplayerx = temp;
     }
+    if (!videoplayer || !videoplayerx) return;
+
     videoplayerx.controls = false;
     videoplayer.controls = false;
-    // videoplayerx.poster = process.env.PUBLIC_URL + 'vid-load.png'
     const currentsource = videoplayer.currentSrc;
-    // console.log("ans = " + vidListsarr[val])
-    console.log("vidListarr is = " + vidListsarr[val]);
     const currentIndex = vidListsarr[val].indexOf(currentsource.split("/")[5]);
-    console.log(currentIndex);
     const nextIndex = currentIndex + 1;
 
     if (nextIndex < vidListsarr[val].length) {
       const nextVideo = vidListsarr[val][nextIndex];
       const center = document.getElementById("cen-" + parseInt(val + 1));
-      // nextSourceElement.setAttribute('src', 'http://127.0.0.1:8080/Recordings/' + center.innerText + '/' + nextVideo);
-      console.log("inside");
-      // videoplayer.pause();
-
       videoplayerx.removeAttribute("src");
-      // videoplayer.load();
       videoplayerx.setAttribute(
         "src",
         apiUrl + "Recordings/" + center.innerText + "/" + nextVideo
       );
-      console.log(
-        "next source is = " +
-        apiUrl +
-        "Recordings/" +
-        center.innerText +
-        "/" +
-        nextVideo
-      );
       videoplayerx.load();
 
       videoplayerx.addEventListener("canplay", () => {
-        let temp = videoplayer.id;
-        console.log("id to be of x is" + temp);
-        // videoplayer.id = videoplayerx.id
-        // videoplayerx.id = temp
         videoplayerx.classList.remove("hidden");
         videoplayer.classList.add("hidden");
         videoplayer.removeAttribute("src");
         videoplayerx.play();
         videoplayer.load();
-      });
+      }, { once: true });
     }
-    // if (val + 1 < ((grid + 1) * (grid + 1))) {
-    //   endfunction(val + 1)
-    // }
   }
-  //************************************************************** PREVIOUS AND END FUNCTIONS THAT WERE WORKING USING A SINGLE VIDEO ELEMENT****************************************************************************/
-  // function prevfunction(val) {
-  //     console.log('prev')
-  //     const videoplayer = document.getElementById('hls-' + parseInt(val + 1))
-  //     videoplayer.controls = false;
-
-  //     const newVideoPlayer = document.createElement('video');
-  //     newVideoPlayer.id = 'hls-' + parseInt(val + 1);
-  //     newVideoPlayer.className = 'vid';
-  //     // newVideoPlayer.setAttribute('controls', '');
-  //     newVideoPlayer.setAttribute('autoplay', '');
-  //     const currentsource = videoplayer.currentSrc;
-  //     const currentIndex = vidListsarr[val].indexOf(currentsource.split('/')[5]);
-  //     console.log(currentIndex)
-  //     const nextIndex = currentIndex - 1;
-
-  //     if (nextIndex >= 0) {
-  //         const nextVideo = vidListsarr[val][nextIndex];
-  //         const nextSourceElement = document.createElement('source');
-  //         const center = document.getElementById('cen-' + parseInt(val + 1))
-  //         // nextSourceElement.setAttribute('src', 'http://127.0.0.1:8080/Recordings/' + center.innerText + '/' + nextVideo);
-  //         nextSourceElement.setAttribute('src', apiUrl + 'Recordings/' + center.innerText + '/' + nextVideo);
-
-  //         nextSourceElement.setAttribute('type', 'video/mp4');
-
-  //         newVideoPlayer.appendChild(nextSourceElement);
-  //         newVideoPlayer.load();
-  //         newVideoPlayer.addEventListener('canplaythrough', () => {
-  //             try {
-  //                 videoplayer.parentNode.replaceChild(newVideoPlayer, videoplayer);
-  //                 videoplayer.remove();
-
-  //                 newVideoPlayer.play();
-  //                 // newVideoPlayer.ontimeupdate
-  //                 newVideoPlayer.addEventListener('timeupdate', () => {
-  //                     setIST(val);
-  //                 })
-  //             }
-  //             catch (err) { console.log(err) }
-
-  //         })
-  //         newVideoPlayer.addEventListener('ended', () => {
-  //             endfunction(val);
-  //         })
-  //     }
-  // }
-
-  // function endfunction(val) {
-  //     console.log('ended')
-  //     const videoplayer = document.getElementById('hls-' + parseInt(val + 1))
-  //     videoplayer.controls = false;
-
-  //     const newVideoPlayer = document.createElement('video');
-  //     newVideoPlayer.id = 'hls-' + parseInt(val + 1);
-  //     newVideoPlayer.className = 'vid-r';
-  //     newVideoPlayer.poster = process.env.PUBLIC_URL + 'vid-load.png'
-  //     // newVideoPlayer.setAttribute('controls', '');
-  //     newVideoPlayer.setAttribute('autoplay', '');
-  //     const currentsource = videoplayer.currentSrc;
-  //     console.log("ans = " + vidListsarr[val])
-  //     const currentIndex = vidListsarr[val].indexOf(currentsource.split('/')[5]);
-  //     console.log(currentIndex)
-  //     const nextIndex = currentIndex + 1;
-
-  //     if (nextIndex < vidListsarr[val].length) {
-  //         const nextVideo = vidListsarr[val][nextIndex];
-  //         const nextSourceElement = document.createElement('source');
-  //         const center = document.getElementById('cen-' + parseInt(val + 1))
-  //         // nextSourceElement.setAttribute('src', 'http://127.0.0.1:8080/Recordings/' + center.innerText + '/' + nextVideo);
-  //         console.log("inside")
-  //         nextSourceElement.setAttribute('src', apiUrl + 'Recordings/' + center.innerText + '/' + nextVideo);
-
-  //         nextSourceElement.setAttribute('type', 'video/mp4');
-
-  //         newVideoPlayer.appendChild(nextSourceElement);
-  //         newVideoPlayer.load();
-  //         newVideoPlayer.addEventListener('canplay', () => {
-  //             try {
-  //                 videoplayer.parentNode.replaceChild(newVideoPlayer, videoplayer);
-  //                 videoplayer.remove();
-
-  //                 newVideoPlayer.play();
-  //                 // newVideoPlayer.ontimeupdate
-  //                 newVideoPlayer.addEventListener('timeupdate', () => {
-  //                     setIST(val);
-  //                 })
-  //             }
-  //             catch (err) { console.log(err) }
-
-  //         })
-  //         newVideoPlayer.addEventListener('ended', () => {
-  //             endfunction(val);
-  //         })
-  //     }
-  // }
 
   function pausefunction(val) {
     if (val < 0) {
@@ -1339,12 +858,10 @@ export default function Replay() {
     let videoplayerx = document.getElementById(
       "hls-" + parseInt(val + 1) + "x"
     );
-    if (videoplayer.classList.contains("hidden")) {
-      let temp = videoplayer;
+    if (videoplayer?.classList.contains("hidden")) {
       videoplayer = videoplayerx;
-      videoplayerx = temp;
     }
-    videoplayer.pause();
+    if (videoplayer) videoplayer.pause();
   }
 
   function playfunction(val) {
@@ -1358,27 +875,21 @@ export default function Replay() {
     let videoplayerx = document.getElementById(
       "hls-" + parseInt(val + 1) + "x"
     );
-    if (videoplayer.classList.contains("hidden")) {
-      let temp = videoplayer;
+    if (videoplayer?.classList.contains("hidden")) {
       videoplayer = videoplayerx;
-      videoplayerx = temp;
     }
-    if (videoplayer.currentSrc && videoplayer.currentSrc != "")
-      videoplayer.play();
+    if (videoplayer?.currentSrc) videoplayer.play();
   }
+
   function fullscrn(val) {
-    console.log("full");
     let videoContainer = document.getElementById("hls-" + parseInt(val + 1));
     let videoplayerx = document.getElementById(
       "hls-" + parseInt(val + 1) + "x"
     );
-    if (videoContainer.classList.contains("hidden")) {
-      let temp = videoContainer;
+    if (videoContainer?.classList.contains("hidden")) {
       videoContainer = videoplayerx;
-      videoplayerx = temp;
     }
-
-    // Fullscreen button click event
+    if (!videoContainer) return;
     if (videoContainer.requestFullscreen) {
       videoContainer.requestFullscreen();
     } else if (videoContainer.mozRequestFullScreen) {
@@ -1392,16 +903,13 @@ export default function Replay() {
 
   function deleteVideos() {
     removeVideo(videoCount);
-    let videosToDelete = [...set.current];
-    console.log(videosToDelete);
+    const videosToDelete = [...set.current];
     axios
       .delete(apiUrl + (bookmarkFlag ? "Archive/" : "Recordings/") + cameraName + "/delete", {
         data: videosToDelete,
       })
       .then((res) => {
-        if (res.status == 200) {
-          console.log("removed");
-          // clearSearch()
+        if (res.status === 200) {
           setVidsListarr((vidsarr) => {
             let temp = [...vidsarr];
             temp[videoCount] = [];
@@ -1421,15 +929,11 @@ export default function Replay() {
         }
       })
       .catch((err) => {
-        console.log(err);
+        console.error("Failed to delete videos:", err);
       });
     set.current.clear();
   }
 
-  function updateExportdate(e) {
-    const selectedDate = new Date(e.target.value);
-    setExportDate(selectedDate);
-  }
   function updateExportstart(e) {
     const start = e.target.value;
     setExportStart(start);
@@ -1439,8 +943,7 @@ export default function Replay() {
     setExportEnd(end);
   }
   function startArchive() {
-    console.log(selectedDate);
-    let date = selectedDate;
+    const date = new Date(selectedDate);
     date.setHours(6);
     if (!cameraName) {
       window.alert("Please Select a Camera");
@@ -1454,7 +957,8 @@ export default function Replay() {
       window.alert("Choose Valid Time Ranges");
       return;
     }
-    document.getElementById("loader").classList.toggle("hidden");
+    const loader = document.getElementById("loader");
+    loader?.classList.toggle("hidden");
     const data = {
       date: date,
       start: exportStart,
@@ -1464,24 +968,21 @@ export default function Replay() {
     };
     axios
       .post(apiUrl + "archiveVideo/", data)
-      .then((res) => {
-        document.getElementById("loader").classList.toggle("hidden");
+      .then(() => {
+        loader?.classList.toggle("hidden");
 
         // const a = document.createElement("a");
-        // a.href = apiUrl + res.data;
-        // document.body.appendChild(a);
-        // a.click();
-        // document.body.removeChild(a);
       })
       .catch((err) => {
-        document.getElementById("loader").classList.toggle("hidden");
-        console.log(err);
-        window.alert(err.response.data.message);
+        const loader = document.getElementById("loader");
+        loader?.classList.toggle("hidden");
+        console.error(err);
+        window.alert(err?.response?.data?.message || "Archive failed");
       });
   }
+
   function startExport() {
-    console.log(selectedDate);
-    let date = selectedDate;
+    const date = new Date(selectedDate);
     date.setHours(6);
     if (!cameraName) {
       window.alert("Please Select a Camera");
@@ -1495,7 +996,8 @@ export default function Replay() {
       window.alert("Choose Valid Time Ranges");
       return;
     }
-    document.getElementById("loader").classList.toggle("hidden");
+    const loader = document.getElementById("loader");
+    loader?.classList.toggle("hidden");
     const data = {
       date: date,
       start: exportStart,
@@ -1505,24 +1007,20 @@ export default function Replay() {
     axios
       .post(apiUrl + "exportVideo/", data)
       .then((res) => {
-        document.getElementById("loader").classList.toggle("hidden");
+        loader?.classList.toggle("hidden");
 
-        // console.log(res.data.split('/')[1])
         const a = document.createElement("a");
-        // a.download = 'video.mp4';
         a.href = apiUrl + res.data;
-        // a.download = res.data.split('/')[1]
         document.body.appendChild(a);
         a.click();
 
         logActivity("Exported Video from " + exportStart + " to " + exportEnd + " on " + selectedDate.toDateString() + " from camera " + cameraName);
-        // Remove the anchor from the document after clicking
         document.body.removeChild(a);
       })
       .catch((err) => {
-        document.getElementById("loader").classList.toggle("hidden");
-        console.log(err);
-        window.alert(err.response.data.message);
+        loader?.classList.toggle("hidden");
+        console.error(err);
+        window.alert(err?.response?.data?.message || "Export failed");
       });
   }
 
@@ -1534,28 +1032,26 @@ export default function Replay() {
       return;
     }
     let videoplayer = document.getElementById("hls-" + parseInt(val + 1));
-    let videoplayerx = document.getElementById(
-      "hls-" + parseInt(val + 1) + "x"
-    );
+    let videoplayerx = document.getElementById("hls-" + parseInt(val + 1) + "x");
+    if (!videoplayer || !videoplayerx) return;
+
     if (videoplayer.classList.contains("hidden")) {
-      let temp = videoplayer;
-      videoplayer = videoplayerx;
-      videoplayerx = temp;
+      [videoplayer, videoplayerx] = [videoplayerx, videoplayer];
     }
-    let time = videoplayer.currentTime;
+    const time = videoplayer.currentTime;
     if (time - 10 < 0) {
       prevfunction(val);
       setTimeout(() => {
-        console.log("DURATION IS - " + parseInt(videoplayer.duration - 10));
         if (videoplayer.classList.contains("hidden")) {
-          let temp = videoplayer;
-          videoplayer = videoplayerx;
-          videoplayerx = temp;
+          [videoplayer, videoplayerx] = [videoplayerx, videoplayer];
         }
-        if (videoplayer.duration)
-          videoplayer.currentTime = videoplayer.duration - 100;
+        if (videoplayer.duration) {
+          videoplayer.currentTime = videoplayer.duration - 10;
+        }
       }, 250);
-    } else videoplayer.currentTime = time - 10;
+    } else {
+      videoplayer.currentTime = time - 10;
+    }
   }
 
   function skipforward(val) {
@@ -1566,42 +1062,40 @@ export default function Replay() {
       return;
     }
     let videoplayer = document.getElementById("hls-" + parseInt(val + 1));
-    let videoplayerx = document.getElementById(
-      "hls-" + parseInt(val + 1) + "x"
-    );
+    let videoplayerx = document.getElementById("hls-" + parseInt(val + 1) + "x");
+    if (!videoplayer || !videoplayerx) return;
+
     if (videoplayer.classList.contains("hidden")) {
-      let temp = videoplayer;
-      videoplayer = videoplayerx;
-      videoplayerx = temp;
+      [videoplayer, videoplayerx] = [videoplayerx, videoplayer];
     }
-    let time = videoplayer.currentTime;
-    videoplayer.currentTime = time + 10;
+    videoplayer.currentTime = videoplayer.currentTime + 10;
   }
 
   function maxmize(num) {
-    let videobox = document.getElementById("box-" + parseInt(num + 1));
+    const videobox = document.getElementById("box-" + parseInt(num + 1));
     if (!videobox) return;
+    setVideoCount(num);
+    setCurrentCount(num);
+    const center = document.getElementById("cen-" + parseInt(num + 1));
+    setCameraName(center.innerText);
 
-    console.log("box id is " + videobox.id);
+    const isMaximized = videobox.classList.contains("fbr-100");
+    const totalSlots = (grid + 1) * (grid + 1);
 
-    if (videobox.classList.contains("fbr-100")) {
-      for (let j = 0; j < (grid + 1) * (grid + 1); j++) {
-        let box = document.getElementById("box-" + parseInt(j + 1));
-        if (!box) return;
+    for (let j = 0; j < totalSlots; j++) {
+      const box = document.getElementById("box-" + parseInt(j + 1));
+      if (!box) continue;
+
+      if (isMaximized) {
         box.classList.add("fbr-50");
-
-        if (box.id == videobox.id) {
+        if (box.id === videobox.id) {
           box.classList.remove("fbr-100");
         } else {
           box.classList.remove("hidden");
         }
-      }
-    } else {
-      for (let j = 0; j < (grid + 1) * (grid + 1); j++) {
-        let box = document.getElementById("box-" + parseInt(j + 1));
-        if (!box) return;
+      } else {
         box.classList.remove("fbr-50");
-        if (box.id == videobox.id) {
+        if (box.id === videobox.id) {
           box.classList.add("fbr-100");
         } else {
           box.classList.add("hidden");
@@ -2090,7 +1584,6 @@ export default function Replay() {
                         ensurePermission("Replay", "View", () => {
                           setCameraName(e.target.innerText);
                           getVideoList(e.target.innerText);
-                          // addVideo(e)
                         })
                       }}
                       className="w-full ml-3"
@@ -2104,28 +1597,6 @@ export default function Replay() {
           </ul>
         </div>
       </div>
-      {/* <aside id="logo-sidebar" className="fixed left-0 z-0 w-60 h-screen transition-transform -translate-x-full border-r sm:translate-x-0 bg-neutral-900 border-gray-900" aria-label="Sidebar">
-                <div className="h-full px-3 pb-4 overflow-y-auto text-white bg-neutral-900">CAM LIST
-                    <ul className="space-y-2 font-medium mt-2">
-                        {
-                            cameraList.map(camera => {
-                                return (
-                                    <li>
-                                        <a href="#" className="flex items-center p-2 rounded-lg text-white hover:bg-gray-700">
-                                            <FaVideo />
-                                            <span onClick={(e)=>{
-                                                setCameraName(e.target.innerText)
-                                                getVideoList(e.target.innerText);
-                                                // addVideo(e)
-                                            }}  className="w-full ml-3">{camera}</span>
-                                        </a>
-                                    </li>
-                                )
-                            })
-                        }
-                    </ul>
-                </div>
-            </aside> */}
       <aside
         id="logo-sidebar"
         className="fixed right-0 z-90 w-60 liveSideBar transition-transform -translate-x-0 border-r sm:translate-x-0 bg-neutral-900 border-gray-900"
@@ -2133,11 +1604,8 @@ export default function Replay() {
       >
         <div className="h-full px-3 pb-4 overflow-y-auto text-white bg-neutral-900">
           <center className="mb-2">{cameraName}</center>
-          {/* <input type="date" id="by-date-2" className="text-black w-full mb-4" name="date-search" /> */}
           <Calendar
-            className={`${darkMode ? "!bg-gray-700" : "!bg-gray-700 "
-              // : "!bg-gray-200"
-              } mt-1`}
+            className="!bg-gray-700 mt-1"
             onChange={handleDateChange}
             value={selectedDate}
             tileContent={({ date }) => {
@@ -2211,20 +1679,6 @@ export default function Replay() {
               <RenderSideList />
             </tbody>
           </table>
-          {/* <ul className="space-y-2 font-medium mt-2">
-                        {
-                            videoList.map(video => {
-                                return (
-                                    <li>
-                                        <a href="#" className="flex items-center p-2 rounded-lg text-white hover:bg-gray-700">
-                                            <FaVideo />
-                                            <span className="w-full ml-3">{video}</span>
-                                        </a>
-                                    </li>
-                                )
-                            })
-                        }
-                    </ul> */}
         </div>
       </aside>
       <div
@@ -2258,7 +1712,6 @@ export default function Replay() {
                   id="cen-1"
                   className="text-xs ml-2"
                   onClick={(e) => {
-                    setFlag(true);
                     setCameraName(e.target.innerText);
                     setVideoCount(0);
                     setCurrentCount(0);
@@ -2368,7 +1821,6 @@ export default function Replay() {
                   id="cen-2"
                   className="text-xs ml-2"
                   onClick={(e) => {
-                    setFlag(true);
                     setCameraName(e.target.innerText);
                     setVideoCount(1);
                     setCurrentCount(1);
@@ -2474,7 +1926,6 @@ export default function Replay() {
                   id="cen-3"
                   className="text-xs ml-2"
                   onClick={(e) => {
-                    setFlag(true);
                     setCameraName(e.target.innerText);
                     setVideoCount(2);
                     setCurrentCount(2);
@@ -2580,7 +2031,6 @@ export default function Replay() {
                   id="cen-4"
                   className="text-xs ml-2"
                   onClick={(e) => {
-                    setFlag(true);
                     setCameraName(e.target.innerText);
                     setVideoCount(3);
                     setCurrentCount(3);
@@ -2684,9 +2134,7 @@ export default function Replay() {
                   id="cen-5"
                   className="text-xs ml-2"
                   onClick={(e) => {
-                    setFlag(true);
                     setCameraName(e.target.innerText);
-                    // setVideoCount(4)
                   }}
                 ></button>
                 <button onClick={() => removeVideo(4)}>
@@ -2754,9 +2202,7 @@ export default function Replay() {
                   id="cen-6"
                   className="text-xs ml-2"
                   onClick={(e) => {
-                    setFlag(true);
                     setCameraName(e.target.innerText);
-                    // setVideoCount(5)
                   }}
                 ></button>
                 <button onClick={() => removeVideo(5)}>
@@ -2819,101 +2265,3 @@ export default function Replay() {
     </>
   );
 }
-
-
-
-
-
-
-
-
-
-// <div className="flex items-center space-x-2 md:space-x-3 bg-black bg-opacity-60 p-2 rounded-b-lg text-white w-full">
-
-// {/* --- Previous Button --- */}
-// <button
-//   onClick={() => prevfunction(4)}
-//   // Transparent background, white text, padding, rounded, hover effect, focus ring, transition
-//   className="control-btn p-1.5 md:p-2 rounded-full hover:bg-white hover:bg-opacity-20 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-75 transition-colors duration-150 ease-in-out"
-//   aria-label="Rewind" // Accessibility
-// >
-//   {/* Icon size */}
-//   <FaFastBackward className="text-sm md:text-base" />
-// </button>
-
-// {/* --- Pause Button --- */}
-// {/* Add logic here to conditionally show Play/Pause */}
-// <button
-//   onClick={() => pausefunction(4)}
-//   className="control-btn p-1.5 md:p-2 rounded-full hover:bg-white hover:bg-opacity-20 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-75 transition-colors duration-150 ease-in-out"
-//   aria-label="Pause" // Accessibility
-// >
-//   <FaPause className="text-sm md:text-base" />
-// </button>
-
-// {/* --- Play Button --- */}
-// {/* Add logic here to conditionally show Play/Pause */}
-// <button
-//   onClick={() => playfunction(4)}
-//   className="control-btn p-1.5 md:p-2 rounded-full hover:bg-white hover:bg-opacity-20 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-75 transition-colors duration-150 ease-in-out"
-//   aria-label="Play" // Accessibility
-// >
-//   <FaPlay className="text-sm md:text-base" />
-// </button>
-
-// {/* --- Next Button --- */}
-// <button
-//   onClick={() => endfunction(4)}
-//   className="control-btn p-1.5 md:p-2 rounded-full hover:bg-white hover:bg-opacity-20 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-75 transition-colors duration-150 ease-in-out"
-//   aria-label="Fast Forward" // Accessibility
-// >
-//   <FaFastForward className="text-sm md:text-base" />
-// </button>
-
-// {/* --- Seekbar Container --- */}
-// {/* Takes up remaining space, relative positioning for the progress bar inside */}
-// {/* Added some horizontal margin (mx-2) for spacing */}
-// <div
-//   id="custom-seekbar-4"
-//   // Add seek functionality on click
-//   className="flex-grow h-1.5 md:h-2 bg-gray-600 bg-opacity-70 rounded-full cursor-pointer relative mx-2"
-// >
-//   {/* --- Seekbar Progress --- */}
-//   {/* Absolutely positioned inside the seekbar container */}
-//   {/* Background color for progress (e.g., red), rounded */}
-//   {/* The width style MUST be updated dynamically via JS based on video progress */}
-//   <span
-//     className="block h-full bg-red-600 rounded-full absolute top-0 left-0"
-//   // style={{ width: `${progress}%` }} // Example: Dynamic width
-//   ></span>
-//   {/* Optional: Add a thumb/handle */}
-//   {/* <span
-//     className="block w-3 h-3 md:w-4 md:h-4 bg-red-500 rounded-full absolute top-1/2 transform -translate-y-1/2 -translate-x-1/2"
-//     style={{ left: `${progress}%` }} // Position based on progress
-//   ></span> */}
-// </div>
-
-// {/* --- Time Display --- */}
-// {/* Small text size, monospace font for consistent character width */}
-// <div id="time-4" className="time text-xs md:text-sm font-mono whitespace-nowrap">
-//   {/* Replace with your actual time update logic */}
-//   {/* {currentTime} / {duration} */}
-//   {/* Example: {formatTime(currentTime)} / {formatTime(duration)} */}
-// </div>
-
-// {/* --- Fullscreen Button --- */}
-// <button
-//   onClick={() => fullscrn(4)}
-//   className="control-btn p-1.5 md:p-2 rounded-full hover:bg-white hover:bg-opacity-20 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-opacity-75 transition-colors duration-150 ease-in-out"
-//   aria-label="Fullscreen" // Accessibility
-// >
-//   <FaExpand className="text-sm md:text-base" />
-// </button>
-
-// {/* Optional: Volume Control (Example Structure) */}
-// {/* <div className="volume-control flex items-center space-x-1">
-// <button aria-label="Mute/Unmute"><FaVolumeUp className="text-sm md:text-base" /></button>
-// <input type="range" min="0" max="1" step="0.01" className="w-16 h-1.5 accent-red-600 cursor-pointer" />
-// </div> */}
-
-// </div>
