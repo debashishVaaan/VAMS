@@ -22,8 +22,64 @@ function NewUser() {
   const [errors, setErrors] = useState({});
   const [successModel, setSuccessModel] = useState(false)
   const navigate = useNavigate()
+  const [cameras, setCameras] = useState([]);
+  const [selectedCameras, setSelectedCameras] = useState([]);
+  const [cameraSearch, setCameraSearch] = useState("");
   const togglePasswordVisibility = () => {
     setPasswordVisible(!passwordVisible);
+  };
+
+  useEffect(() => {
+    async function getCamerasList() {
+      try {
+        const groupData = await axios.get(apiUrl + "camera_group_list/");
+        const list = [];
+        if (groupData && groupData.data && Array.isArray(groupData.data)) {
+          groupData.data.forEach((group) => {
+            // Some responses have `all_cameras`, others may have `all_cameras_group`
+            if (group.all_cameras_group) {
+              const devices = group.all_cameras || [];
+              if (Array.isArray(devices)) {
+                devices.forEach((device) => {
+                  if (device && device.device_id && device.device_name) {
+                    list.push({ id: device.device_id, name: device.device_name });
+                  }
+                });
+              }
+            }
+          });
+        }
+        setCameras(list);
+      } catch (e) {
+        console.log('Error fetching camera groups:', e);
+      }
+    }
+    getCamerasList();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const toggleCameraSelection = (id) => {
+    setSelectedCameras((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const filteredCameras = cameras.filter((cam) =>
+    cam.name.toLowerCase().includes(cameraSearch.trim().toLowerCase())
+  );
+
+  const selectAllFiltered = () => {
+    const filteredIds = filteredCameras.map((c) => c.id);
+    setSelectedCameras((prev) => {
+      const set = new Set(prev);
+      filteredIds.forEach((id) => set.add(id));
+      return Array.from(set);
+    });
+  };
+
+  const clearAllFiltered = () => {
+    const filteredIds = new Set(filteredCameras.map((c) => c.id));
+    setSelectedCameras((prev) => prev.filter((id) => !filteredIds.has(id)));
   };
 
   // useEffect(() => {
@@ -346,6 +402,59 @@ function NewUser() {
                   <p className="text-red-500 text-sm">{errors.rolename}</p>
                 )}
               </div>
+            </div>
+
+            {/* Camera selection: show all cameras and allow multiple selection */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700">
+                Select Cameras
+              </label>
+              <div className="mt-1">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Search cameras..."
+                    value={cameraSearch}
+                    onChange={(e) => setCameraSearch(e.target.value)}
+                    className="flex-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={selectAllFiltered}
+                    className="px-3 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 text-sm"
+                  >
+                    Select All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearAllFiltered}
+                    className="px-3 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 text-sm"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <div className="mt-2 border border-gray-300 rounded-lg p-2 max-h-44 overflow-auto">
+                  {filteredCameras.length === 0 ? (
+                    <p className="text-sm text-gray-500">No cameras available</p>
+                  ) : (
+                    filteredCameras.map((cam) => (
+                      <label
+                        key={cam.id}
+                        className="flex items-center gap-2 p-1 hover:bg-gray-50 rounded"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedCameras.includes(cam.id)}
+                          onChange={() => toggleCameraSelection(cam.id)}
+                          className="h-4 w-4"
+                        />
+                        <span className="text-sm">{cam.name}</span>
+                      </label>
+                    ))
+                  )}
+                </div>
+              </div>
+              <p className="text-sm text-gray-500 mt-2">Selected: {selectedCameras.length}</p>
             </div>
 
             {/* Submit Button */}

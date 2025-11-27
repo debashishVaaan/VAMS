@@ -217,115 +217,184 @@ export const PermissionProvider = ({ children }) => {
     useEffect(() => {
         const wsUrl = localStorage.getItem("motion");
         if (!wsUrl) return;
-        try {
-            // attach token if available (backend expected to authenticate websocket)
-            const token = localStorage.getItem("user-token");
-            const url = token ? wsUrl + `?token=${encodeURIComponent(token)}` : wsUrl;
-            wsRef.current = new WebSocket(url);
-        } catch (e) {
-            console.error("Failed to open permission websocket", e);
-            return;
-        }
 
-        wsRef.current.onopen = () => {
-            // console.log("Permission WS connected");
-        };
+        const url = wsUrl;
 
-        wsRef.current.onmessage = (ev) => {
-            try {
-                const msg = JSON.parse(ev.data);
-                // notify subscribers first
-                Object.values(listenersRef.current).forEach((cb) => {
-                    try {
-                        cb(msg);
-                    } catch (e) {
-                        console.error("permission listener error", e);
-                    }
-                });
+        const reconnectAttemptsRef = { current: 0 };
+        const reconnectTimerRef = { current: null };
+        const intentionalCloseRef = { current: false };
+        const pingIntervalRef = { current: null };
 
-                // handle server-sent grant/revoke messages
-                if (msg?.type === "PERMISSION_REQUEST") {
-                    const role = localStorage.getItem("role");
-                    if (role === "admin") {
-                        toast(
-                            ({ closeToast }) => (
-                                <div>
-                                    <p className="font-bold text-sm">Permission Request</p>
-                                    <p className="text-xs mt-1">
-                                        <b>{msg.username}</b>: {msg.module} - {msg.activity} ({msg.duration_minutes}m)
-                                    </p>
-                                    <div className="flex gap-2 mt-2">
-                                        <button
-                                            className="bg-green-600 text-white px-2 py-1 rounded text-xs hover:bg-green-700"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                respondToPermissionRequest(msg.requestId, 'grant', msg);
-                                                closeToast();
-                                            }}
-                                        >
-                                            Grant
-                                        </button>
-                                        <button
-                                            className="bg-red-600 text-white px-2 py-1 rounded text-xs hover:bg-red-700"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                respondToPermissionRequest(msg.requestId, 'reject', msg);
-                                                closeToast();
-                                            }}
-                                        >
-                                            Reject
-                                        </button>
-                                    </div>
-                                </div>
-                            ),
-                            {
-                                position: "top-right",
-                                autoClose: false,
-                                closeOnClick: false,
-                                draggable: false,
-                                hideProgressBar: true
-                            }
-                        );
-                    }
-                } else if (msg?.type === "PERMISSION_RESULT") {
-                    const currentUser = localStorage.getItem("username");
-                    // Check if this result is for the current user
-                    if (msg.targetUser === currentUser) {
-                        if (msg.action === 'grant') {
-                            // Grant the permission locally
-                            const durationMs = (msg.duration_minutes || 5) * 60 * 1000;
-                            grantTempPermission(msg.module, msg.activity, durationMs, { grantedByServer: true, grantedBy: msg.adminUsername });
-
-                            toast.success(`Permission Granted: ${msg.module} - ${msg.activity}`, {
-                                position: "top-right",
-                                autoClose: 5000
-                            });
-                        } else if (msg.action === 'reject') {
-                            toast.error(`Permission Rejected: ${msg.module} - ${msg.activity}`, {
-                                position: "top-right",
-                                autoClose: 5000
-                            });
-                        }
-                    }
-                }
-            } catch (e) {
-                console.error("Invalid permission WS message", e);
+        const clearPing = () => {
+            if (pingIntervalRef.current) {
+                clearInterval(pingIntervalRef.current);
+                pingIntervalRef.current = null;
             }
         };
 
-        wsRef.current.onclose = () => {
-            // attempt simple reconnect after delay
-            setTimeout(() => setWsKey((k) => k + 1), 3000);
+        const startPing = () => {
+            clearPing();
+            // send lightweight ping payload every 25s to keep connection alive / detect stale sockets
+            pingIntervalRef.current = setInterval(() => {
+                try {
+                    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                        wsRef.current.send(JSON.stringify({ type: "PING", ts: Date.now() }));
+                    }
+                } catch (e) { /* ignore */ }
+            }, 25000);
         };
 
-        wsRef.current.onerror = (err) => {
-            console.warn("Permission WS error", err);
-            try {
-                wsRef.current.close();
-            } catch (e) { }
+        const scheduleReconnect = () => {
+            if (intentionalCloseRef.current) return;
+            reconnectAttemptsRef.current += 1;
+            const base = 1000; // 1s
+            const max = 30000; // 30s
+            // exponential backoff with jitter
+            const backoff = Math.min(max, base * (2 ** (reconnectAttemptsRef.current - 1)));
+            const jitter = Math.floor(Math.random() * Math.min(1000, backoff / 2));
+            const delay = backoff + jitter;
+            if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+            reconnectTimerRef.current = setTimeout(() => {
+                // trigger effect to re-run and create new socket by bumping wsKey
+                setWsKey((k) => k + 1);
+            }, delay);
         };
+
+        const connect = () => {
+            try {
+                wsRef.current = new WebSocket(url);
+            } catch (e) {
+                console.error("Failed to open permission websocket", e);
+                scheduleReconnect();
+                return;
+            }
+
+            wsRef.current.onopen = () => {
+                reconnectAttemptsRef.current = 0; // reset backoff
+                if (reconnectTimerRef.current) {
+                    clearTimeout(reconnectTimerRef.current);
+                    reconnectTimerRef.current = null;
+                }
+                startPing();
+            };
+
+            wsRef.current.onmessage = (ev) => {
+                try {
+                    const msg = JSON.parse(ev.data);
+                    // notify subscribers first
+                    Object.values(listenersRef.current).forEach((cb) => {
+                        try {
+                            cb(msg);
+                        } catch (e) {
+                            console.error("permission listener error", e);
+                        }
+                    });
+
+                    // handle server-sent grant/revoke messages
+                    if (msg?.type === "PERMISSION_REQUEST") {
+                        const role = localStorage.getItem("role");
+                        if (role === "admin") {
+                            toast(
+                                ({ closeToast }) => (
+                                    <div>
+                                        <p className="font-bold text-sm">Permission Request</p>
+                                        <p className="text-xs mt-1">
+                                            <b>{msg.username}</b>: {msg.module} - {msg.activity} ({msg.duration_minutes}m)
+                                        </p>
+                                        <div className="flex gap-2 mt-2">
+                                            <button
+                                                className="bg-green-600 text-white px-2 py-1 rounded text-xs hover:bg-green-700"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    respondToPermissionRequest(msg.requestId, 'grant', msg);
+                                                    closeToast();
+                                                }}
+                                            >
+                                                Grant
+                                            </button>
+                                            <button
+                                                className="bg-red-600 text-white px-2 py-1 rounded text-xs hover:bg-red-700"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    respondToPermissionRequest(msg.requestId, 'reject', msg);
+                                                    closeToast();
+                                                }}
+                                            >
+                                                Reject
+                                            </button>
+                                        </div>
+                                    </div>
+                                ),
+                                {
+                                    position: "top-right",
+                                    autoClose: 1000 * 30,
+                                    closeOnClick: false,
+                                    draggable: false,
+                                    hideProgressBar: false
+                                }
+                            );
+                        }
+                    } else if (msg?.type === "PERMISSION_RESULT") {
+                        const currentUser = localStorage.getItem("username");
+                        if (msg.targetUser === currentUser) {
+                            if (msg.action === 'grant') {
+                                const durationMs = (msg.duration_minutes || 5) * 60 * 1000;
+                                grantTempPermission(msg.module, msg.activity, durationMs, { grantedByServer: true, grantedBy: msg.adminUsername });
+
+                                toast.success(`Permission Granted: ${msg.module} - ${msg.activity}`, {
+                                    position: "top-right",
+                                    autoClose: 5000
+                                });
+                            } else if (msg.action === 'reject') {
+                                toast.error(`Permission Rejected: ${msg.module} - ${msg.activity}`, {
+                                    position: "top-right",
+                                    autoClose: 5000
+                                });
+                            }
+                        }
+                    }
+                } catch (e) {
+                    console.error("Invalid permission WS message", e);
+                }
+            };
+
+            wsRef.current.onclose = (ev) => {
+                clearPing();
+                wsRef.current = null;
+                if (!intentionalCloseRef.current) {
+                    // schedule reconnect with backoff
+                    scheduleReconnect();
+                }
+            };
+
+            wsRef.current.onerror = (err) => {
+                console.warn("Permission WS error", err);
+                try {
+                    wsRef.current && wsRef.current.close();
+                } catch (e) { }
+            };
+        };
+
+        // start connection
+        intentionalCloseRef.current = false;
+        connect();
+
+        const handleVisibility = () => {
+            // when tab becomes visible, try to reconnect immediately if closed
+            if (!document.hidden && (!wsRef.current || wsRef.current.readyState === WebSocket.CLOSED)) {
+                setWsKey((k) => k + 1);
+            }
+        };
+        document.addEventListener("visibilitychange", handleVisibility);
 
         return () => {
+            intentionalCloseRef.current = true;
+            document.removeEventListener("visibilitychange", handleVisibility);
+            clearPing();
+            if (reconnectTimerRef.current) {
+                clearTimeout(reconnectTimerRef.current);
+                reconnectTimerRef.current = null;
+            }
             try {
                 wsRef.current && wsRef.current.close();
             } catch (e) { }
