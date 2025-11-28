@@ -730,6 +730,23 @@ export default function LLLive() {
   useEffect(() => {
     // Function to handle keydown events
     const handleKeyDown = (event) => {
+      // If focus is on an editable element (input/textarea/select/contenteditable),
+      // allow the browser to handle the key so typing works normally.
+      const activeEl = (document.activeElement && document.activeElement !== document.body) ? document.activeElement : null;
+      const tag = (activeEl && activeEl.tagName) ? activeEl.tagName.toLowerCase() : '';
+      const isEditable = activeEl && (
+        activeEl.isContentEditable ||
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        (activeEl.getAttribute && activeEl.getAttribute('role') === 'textbox') ||
+        (activeEl.closest && !!activeEl.closest('[contenteditable="true"]'))
+      );
+      const isDisabledOrReadOnly = activeEl && (activeEl.disabled === true || activeEl.readOnly === true);
+      if (isEditable && !isDisabledOrReadOnly) {
+        // Let native input handling proceed (do not preventDefault or stop propagation)
+        return;
+      }
       event.stopImmediatePropagation();
       event.preventDefault();
       console.log("Key pressed:", {
