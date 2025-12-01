@@ -149,7 +149,7 @@ export default function LLLive() {
   const [resolutions, setResolutions] = useState([]);
   const [maxFrame, setMaxFrame] = useState(0);
   const [minFrame, setMinFrame] = useState(0);
-
+  const [clktomove, setclktomove] = useState(sessionStorage.getItem("clk_to_move") ? sessionStorage.getItem("clk_to_move") : false);
 
 
   const [selectedPreset, setSelectedPreset] = useState("");
@@ -200,7 +200,7 @@ export default function LLLive() {
   // const [dataUrl, setDataUrl] = useState("")
   const [ptzActive, setPtzActive] = useState(false);
   //   var setGriduseRef(2)
-  const [grid, setGrid] = useState(2);
+  const [grid, setGrid] = useState(sessionStorage.getItem("grid") ? parseInt(sessionStorage.getItem("grid")) : 2);
   const [groups, setGroups] = useState([]);
   const [isActive, setIsActive] = useState(false);
   const [videoCount, setVideoCount] = useState(0);
@@ -975,7 +975,7 @@ export default function LLLive() {
         document.getElementById("id-" + parseInt(i)).innerText = sessionStorage.getItem("id-" + i)
         const url = wsUrl + sessionStorage.getItem("hls-" + i);
         console.log("url is " + url);
-        await createHLS(url, video, i);
+        createHLS(url, video, i);
         const angle = sessionStorage.getItem(parseInt(i) + "-angle");
         const scale = sessionStorage.getItem(parseInt(i) + "-scale");
         console.log(angle + " " + scale);
@@ -1312,7 +1312,7 @@ export default function LLLive() {
     console.log("video id = " + "hls-" + parseInt(videoCount));
     var url =
       wsUrl + ports.current[event.target.innerText] + event.target.innerText;
-    await createHLS(url, video, videoCount);
+    createHLS(url, video, videoCount);
     setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)));
   }
   function sessionremove(videoC) {
@@ -1434,7 +1434,7 @@ export default function LLLive() {
         hlsArr.current[i].hls.detachMediaElement();
         hlsArr.current[i].hls.unload();
         hlsArr.current[i].hls.destroy();
-        await createHLS(url, video, i);
+        createHLS(url, video, i);
 
         // }
         // else{
@@ -1571,7 +1571,7 @@ export default function LLLive() {
             hlsArr.current[vidc].hls.destroy();
             // hlsArr.current[vidc].hls = new Hls(config)
             // hlsArr.current[vidc].hls.loadSource(url)
-            await createHLS(
+            createHLS(
               url,
               document.getElementById("hls-" + parseInt(vidc)),
               vidc
@@ -1598,7 +1598,7 @@ export default function LLLive() {
 
         console.log("video id = " + "hls-" + parseInt(vidc));
         var url = wsUrl + ports.current[cameraName] + cameraName;
-        await createHLS(url, video, vidc);
+        createHLS(url, video, vidc);
         setVideoCount((vidc + 1) % ((grid + 1) * (grid + 1)));
       } else if (flagForVideoDrag == true) {
         const video1Id = ev.dataTransfer.getData("text");
@@ -1739,7 +1739,7 @@ export default function LLLive() {
           // console.log("text = " + document.getElementById('cen-' + parseInt(vidc)).innerText)
           // console.log("video id = " + 'hls-' + parseInt(vidc))
           var url = wsUrl + ports.current[cameraName1] + cameraName1;
-          await createHLS(url, video, vidcount2);
+          createHLS(url, video, vidcount2);
           setVideoCount(vidcount1 % ((grid + 1) * (grid + 1)));
         } else {
           return;
@@ -1812,7 +1812,7 @@ export default function LLLive() {
                   }
                   //   hlsArr.current[count].hls = new Hls(config)
                   //   hlsArr.current[count].hls.loadSource(url)
-                  await createHLS(
+                  createHLS(
                     url,
                     document.getElementById("hls-" + parseInt(count)),
                     count
@@ -1857,7 +1857,7 @@ export default function LLLive() {
                 console.log("video id = " + "hls-" + parseInt(count));
                 const url =
                   wsUrl + ports.current[device.device_name] + device.device_name;
-                await createHLS(url, video, count);
+                createHLS(url, video, count);
                 // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
 
                 // if (grid == 5) {
@@ -1881,6 +1881,15 @@ export default function LLLive() {
         for (let item of temprotateList) rotateList.current.push(item);
 
         // if (maxElement > 99) setGrid(Math.max(grid, 14))
+        if (maxElement > 80) sessionStorage.setItem("grid", Math.max(grid, 9));
+        else if (maxElement > 63) sessionStorage.setItem("grid", Math.max(grid, 8));
+        else if (maxElement > 48) sessionStorage.setItem("grid", Math.max(grid, 7));
+        else if (maxElement > 35) sessionStorage.setItem("grid", Math.max(grid, 6));
+        else if (maxElement > 24) sessionStorage.setItem("grid", Math.max(grid, 5));
+        else if (maxElement > 15) sessionStorage.setItem("grid", Math.max(grid, 4));
+        else if (maxElement > 8) sessionStorage.setItem("grid", Math.max(grid, 3));
+        else if (maxElement > 3) sessionStorage.setItem("grid", Math.max(grid, 2));
+        else if (maxElement > 0) sessionStorage.setItem("grid", Math.max(grid, 1));
 
         if (maxElement > 80) setGrid(Math.max(grid, 9));
         else if (maxElement > 63) setGrid(Math.max(grid, 8));
@@ -1965,7 +1974,7 @@ export default function LLLive() {
         }
         // hlsArr.current[index].hls = new Hls(config)
         // hlsArr.current[index].hls.loadSource(url)
-        await createHLS(
+        createHLS(
           url,
           document.getElementById("hls-" + parseInt(count)),
           count
@@ -2003,7 +2012,7 @@ export default function LLLive() {
 
         // console.log("video id = " + 'hls-' + parseInt(index))
         const url = wsUrl + ports.current[rotating[i]] + rotating[i];
-        await createHLS(url, video, count);
+        createHLS(url, video, count);
         i = (i + 1) % length;
         if (i == stop) return;
         // index = (index + 1) % ((grid+1)*(grid+1))
@@ -2081,7 +2090,7 @@ export default function LLLive() {
         }
         // hlsArr.current[count].hls = new Hls(config)
         // hlsArr.current[count].hls.loadSource(url)
-        await createHLS(
+        createHLS(
           url,
           document.getElementById("hls-" + parseInt(count)),
           count
@@ -2108,13 +2117,12 @@ export default function LLLive() {
         // console.log("video id = " + 'hls-' + parseInt(count))
         const url =
           wsUrl + ports.current[device.device_name] + device.device_name;
-        await createHLS(url, video, count);
+        createHLS(url, video, count);
         console.log("else-" + count);
         // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
 
         maxElement = Math.max(maxElement, count);
         count = (count + 1) % 252;
-
         // if (count == (grid + 1) * (grid + 1) && grid!=5){
 
         //   // setGrid(grid => grid + 1)
@@ -2131,6 +2139,16 @@ export default function LLLive() {
     }
     for (let item of temprotateList) rotateList.current.push(item);
     // if (maxElement > 99) setGrid(Math.max(grid, 14))
+    if (maxElement > 80) sessionStorage.setItem("grid", Math.max(grid, 9));
+    else if (maxElement > 63) sessionStorage.setItem("grid", Math.max(grid, 8));
+    else if (maxElement > 48) sessionStorage.setItem("grid", Math.max(grid, 7));
+    else if (maxElement > 35) sessionStorage.setItem("grid", Math.max(grid, 6));
+    else if (maxElement > 24) sessionStorage.setItem("grid", Math.max(grid, 5));
+    else if (maxElement > 15) sessionStorage.setItem("grid", Math.max(grid, 4));
+    else if (maxElement > 8) sessionStorage.setItem("grid", Math.max(grid, 3));
+    else if (maxElement > 3) sessionStorage.setItem("grid", Math.max(grid, 2));
+    else if (maxElement > 0) sessionStorage.setItem("grid", Math.max(grid, 1));
+
 
     if (maxElement > 80) setGrid(Math.max(grid, 9));
     else if (maxElement > 63) setGrid(Math.max(grid, 8));
@@ -3175,8 +3193,8 @@ export default function LLLive() {
       // }
     }
   }
-
   async function fullscreen(e) {
+    const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
     if (e.preventDefault) e.preventDefault();
     // setRemoveGrid(true)
     const element = document.getElementById(e.target.parentNode.id);
@@ -3206,6 +3224,13 @@ export default function LLLive() {
 
     const gridValue = layout ? 12 : (layout1 ? 21 : (layout2 ? 14 : (grid + 1) * (grid + 1)));
     if (fullElement.classList.contains("fb-100-full")) {
+      if (ptzActive) {
+        console.log("exiting ptz active");
+        // document.getElementById('image-close').click()
+        document.getElementById("ptz-close").click();
+        await wait(200);
+        // setPtzActive(current=>!current)
+      }
       // if (waitOrPlay.current[225] == 'l' && (Date.now() - checkWaitOrPlay.current[225]) <= 2500) {
       //     return
       // }
@@ -3232,12 +3257,6 @@ export default function LLLive() {
       }
       videoLoaded.current[225] = false;
       console.log("exiting full screen");
-      if (ptzActive) {
-        console.log("exiting ptz active");
-        // document.getElementById('image-close').click()
-        document.getElementById("ptz-close").click();
-        // setPtzActive(current=>!current)
-      }
       //     // hlsArr.current[id].hls = new Hls(config)
       //     // hlsArr.current[id].hls.loadSource(url)
       //     await createHLS(url, document.getElementById('hls-225'), 225)
@@ -3277,7 +3296,7 @@ export default function LLLive() {
         // hlsArr.current[id].hls.loadSource(url)
         videoLoaded.current[225] = true;
         video.style.transform = `rotate(${angle}deg) scale(${scale})`;
-        await createHLS(
+        createHLS(
           url,
           document.getElementById("hls-" + parseInt(225)),
           225
@@ -3296,7 +3315,7 @@ export default function LLLive() {
   }
 
   function clickToMove(event) {
-    if (clickTimeout.current != null) {
+    if (clickTimeout.current != null || clktomove == false) {
       return;
     }
     // Get the bounding box of the element
@@ -4518,6 +4537,22 @@ export default function LLLive() {
               <span>Iris</span>
               <button title="Iris Close (Insert)" onClick={() => ensurePermission("Livestream", "PTZ", decreaseIris)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
             </div>
+            <div className="mx-8 px-2 py-2">
+              <label className="inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={clktomove}
+                  onChange={(e) => {
+                    sessionStorage.setItem("clk_to_move", e.target.checked);
+                    setclktomove(e.target.checked)
+                  }
+                  }
+                  className="sr-only peer"
+                />
+                <div className="relative w-7 h-4 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-blue-600"></div>
+                <span className="ms-2 text-md font-medium text-gray-400">Click to Move</span>
+              </label>
+            </div>
 
             {/* Set Home Position */}
             <div className="px-2">
@@ -4746,6 +4781,9 @@ export default function LLLive() {
             {(() => {
               let list = [];
               for (let i = 0; i < 225; i++) {
+                const limit = layout ? 12 : (layout1 ? 21 : (layout2 ? 14 : (grid + 1) * (grid + 1)));
+
+                if (i >= limit && i !== 225) continue; // Skip rendering hidden elements completely (except fullscreen 225)
                 // if (layout && i > 20) break;
                 list.push(
                   <div
