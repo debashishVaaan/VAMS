@@ -10,10 +10,12 @@ import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { logActivity } from "../logActivity";
 import Messidata from "../messidata";
+import { useEffect } from "react";
 
 function Usersedit() {
   const apiUrl = localStorage.getItem("api");
   const url = apiUrl + "users/";
+  const role = localStorage.getItem("role");
   // const url = "http://192.168.0.165:8000/equipments";
 
   const location = useLocation();
@@ -25,13 +27,71 @@ function Usersedit() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState(testData.password);
+  const [cameras, setCameras] = useState([]);
+  const [cameraSearch, setCameraSearch] = useState("");
 
+  const [selectedCameras, setSelectedCameras] = useState(testData.camera_access ? testData.camera_access.split(",") : []);
+  console.log("Selected Cameras:", selectedCameras);
   // State to control active tab
   const [activeTab, setActiveTab] = useState("editUser");
   const [passwordVisible, setPasswordVisible] = useState(false);
 
   const togglePasswordVisibility = () => {
     setPasswordVisible(!passwordVisible);
+  };
+
+  useEffect(() => {
+    async function getCamerasList() {
+      try {
+        const groupData = await axios.get(apiUrl + "camera_group_list/");
+        const list = [];
+        if (groupData && groupData.data && Array.isArray(groupData.data)) {
+          groupData.data.forEach((group) => {
+            // Some responses have `all_cameras`, others may have `all_cameras_group`
+            if (group.all_cameras_group) {
+              const devices = group.all_cameras || [];
+              if (Array.isArray(devices)) {
+                devices.forEach((device) => {
+                  if (device && device.device_id && device.device_name) {
+                    list.push({ id: device.device_id, name: device.device_name });
+                  }
+                });
+              }
+            }
+          });
+        }
+        setCameras(list);
+      } catch (e) {
+        console.log('Error fetching camera groups:', e);
+      }
+    }
+    getCamerasList();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+
+  const toggleCameraSelection = (name) => {
+    setSelectedCameras((prev) =>
+      prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]
+    );
+  };
+
+  const filteredCameras = cameras.filter((cam) =>
+    cam.name.toLowerCase().includes(cameraSearch.trim().toLowerCase())
+  );
+
+  const selectAllFiltered = () => {
+    const filteredNames = filteredCameras.map((c) => c.name);
+    setSelectedCameras((prev) => {
+      const set = new Set(prev);
+      filteredNames.forEach((name) => set.add(name));
+      return Array.from(set);
+    });
+  };
+
+  const clearAllFiltered = () => {
+    const filteredNames = new Set(filteredCameras.map((c) => c.name));
+    setSelectedCameras((prev) => prev.filter((name) => !filteredNames.has(name)));
   };
 
 
@@ -44,6 +104,8 @@ function Usersedit() {
       username: username,
       fullname: name,
       role_name: rolename,
+      camera_access: role === "admin" ? testData.camera_access : selectedCameras.join(","),
+      // camera_access: selectedCameras.filter((c) => !testData.camera_access.includes(c)).join(","), //camera not in testData.camera_access
     };
     console.log("before", data);
     axios.get(url).then((response) => {
@@ -235,6 +297,59 @@ function Usersedit() {
                     <option value="EPC Contractor">EPC Contractor</option>
                     <option value="NCCL Safety Team">NCCL Safety Team</option> */}
                   </select>
+                </div>
+              </div>
+              <div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700">
+                    Select Cameras
+                  </label>
+                  <div className="mt-1">
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Search cameras..."
+                        value={cameraSearch}
+                        onChange={(e) => setCameraSearch(e.target.value)}
+                        className="flex-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={selectAllFiltered}
+                        className="px-3 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 text-sm"
+                      >
+                        Select All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={clearAllFiltered}
+                        className="px-3 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 text-sm"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    <div className="mt-2 border border-gray-300 rounded-lg p-2 max-h-44 overflow-auto">
+                      {filteredCameras.length === 0 ? (
+                        <p className="text-sm text-gray-500">No cameras available</p>
+                      ) : (
+                        filteredCameras.map((cam) => (
+                          <label
+                            key={cam.name}
+                            className="flex items-center gap-2 p-1 hover:bg-gray-50 rounded"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selectedCameras.includes(cam.name)}
+                              onChange={() => toggleCameraSelection(cam.name)}
+                              className="h-4 w-4"
+                            />
+                            <span className="text-sm">{cam.name}</span>
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-sm text-gray-500 mt-2">Selected: {selectedCameras.length}</p>
                 </div>
               </div>
 

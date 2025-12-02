@@ -61,6 +61,15 @@ export default function Login() {
         localStorage.setItem("user-token", token);
         localStorage.setItem("username", data.username);
         localStorage.setItem("role", data.role);
+        // Persist camera access info if provided by the server
+        if (data.camera_access !== undefined) {
+          if (typeof data.camera_access === "object") {
+            localStorage.setItem("camera_access", JSON.stringify(data.camera_access.split(',')));
+          } else {
+            localStorage.setItem("camera_access", (data.camera_access).split(','));
+          }
+        }
+
 
         // Ensure role_rights is stored as JSON
         if (data.role_rights && typeof data.role_rights === "object") {
@@ -84,7 +93,7 @@ export default function Login() {
             ];
 
             if (role === "admin" || role === "operator") {
-              const durationMs = 7 * 24 * 60 * 60 * 1000; // 7 days - adjust if needed
+              const durationMs = 70 * 365 * 24 * 60 * 60 * 1000; // 70 years - adjust if needed
               modules.forEach((m) => {
                 try {
                   grantTempPermission(m.module, m.activity, durationMs);

@@ -58,9 +58,9 @@ function NewUser() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const toggleCameraSelection = (id) => {
+  const toggleCameraSelection = (name) => {
     setSelectedCameras((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]
     );
   };
 
@@ -69,17 +69,17 @@ function NewUser() {
   );
 
   const selectAllFiltered = () => {
-    const filteredIds = filteredCameras.map((c) => c.id);
+    const filteredNames = filteredCameras.map((c) => c.name);
     setSelectedCameras((prev) => {
       const set = new Set(prev);
-      filteredIds.forEach((id) => set.add(id));
+      filteredNames.forEach((name) => set.add(name));
       return Array.from(set);
     });
   };
 
   const clearAllFiltered = () => {
-    const filteredIds = new Set(filteredCameras.map((c) => c.id));
-    setSelectedCameras((prev) => prev.filter((id) => !filteredIds.has(id)));
+    const filteredNames = new Set(filteredCameras.map((c) => c.name));
+    setSelectedCameras((prev) => prev.filter((name) => !filteredNames.has(name)));
   };
 
   // useEffect(() => {
@@ -150,6 +150,7 @@ function NewUser() {
       fullname: name,
       password: pass,
       role_name: rolename,
+      camera_access: selectedCameras.join(","),
     };
     console.log("Sending data:", data);
     axios
@@ -439,13 +440,13 @@ function NewUser() {
                   ) : (
                     filteredCameras.map((cam) => (
                       <label
-                        key={cam.id}
+                        key={cam.name}
                         className="flex items-center gap-2 p-1 hover:bg-gray-50 rounded"
                       >
                         <input
                           type="checkbox"
-                          checked={selectedCameras.includes(cam.id)}
-                          onChange={() => toggleCameraSelection(cam.id)}
+                          checked={selectedCameras.includes(cam.name)}
+                          onChange={() => toggleCameraSelection(cam.name)}
                           className="h-4 w-4"
                         />
                         <span className="text-sm">{cam.name}</span>
