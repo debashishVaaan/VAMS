@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import { BiSolidMessageSquareEdit, BiTime } from "react-icons/bi";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -14,6 +14,8 @@ const CameraConfig = () => {
     const location = useLocation();
     const { data } = location.state || {};
     const navigate = useNavigate();
+    const api = localStorage.getItem("api");
+    const trying = useRef(false);
 
     const [selectedResolution, setSelectedResolution] = useState("");
     const [selectedFrame, setSelectedFrame] = useState("");
@@ -29,6 +31,40 @@ const CameraConfig = () => {
     const [loadingSource, setLoadingSource] = useState(true);
 
     const isDark = false;
+
+    useEffect(() => {
+        let cancelled = false;
+        const callRecordingCommand = async () => {
+            if (!data) {
+                toast.warn("No camera data available");
+                return;
+            }
+            if (!api) {
+                console.warn("API base url missing (localStorage 'api')");
+                return;
+            }
+
+            const ip = (data.ip_address || "").split(":")[0];
+            // Dummy API call
+            const url = `${api}recording_command/${ip}/${"get_status/"}`;
+            try {
+                console.log("Calling dummy API:", url);
+                const state = await axios.get(url); // or axios.post depending on API
+                console.log("Recording toggle response:", state?.data?.message);
+                setRecordingEnabled(state?.data?.message);
+                // toast.success(`Recording ${enabled ? "started" : "stopped"} successfully`);
+            } catch (e) {
+                console.error("toggleRecording error", e);
+                toast.error("Failed to get recording status");
+            }
+        };
+        callRecordingCommand();
+
+        return () => {
+            cancelled = true;
+        };
+
+    }, [data, api]);
 
     // Fetch video source info (resolutions, frame rates) from camera
     useEffect(() => {
@@ -164,21 +200,27 @@ const CameraConfig = () => {
 
     // Toggle recording for single camera (dummy API)
     const toggleRecording = async (enabled) => {
-        const api_node = localStorage.getItem("api_node");
         if (!data) {
             toast.warn("No camera data available");
+            return;
+        }
+        if (trying.current) {
+            toast.info("Please wait, operation in progress");
             return;
         }
 
         const ip = (data.ip_address || "").split(":")[0];
         // Dummy API call
-        const url = `${api_node || "/api/"}recording/${ip}/${enabled ? "start" : "stop"}`;
+        const url = `${api}recording_command/${ip}/${enabled ? "start/" : "stop/"}`;
         try {
+            trying.current = true;
             console.log("Calling dummy API:", url);
-            // await axios.get(url); // Uncomment when API is ready
+            await axios.post(url); // Uncomment when API is ready
             setRecordingEnabled(enabled);
+            trying.current = false;
             toast.success(`Recording ${enabled ? "started" : "stopped"} successfully`);
         } catch (e) {
+            trying.current = false;
             console.error("toggleRecording error", e);
             toast.error("Failed to toggle recording");
         }
