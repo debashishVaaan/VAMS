@@ -45,6 +45,45 @@ export const PermissionProvider = ({ children }) => {
         }
     }, []);
 
+    // Get the list of cameras the user has permanent access to
+    const getCameraAccess = useCallback(() => {
+        try {
+            const raw = localStorage.getItem("camera_access");
+            if (!raw) return [];
+            const parsed = JSON.parse(raw);
+            // Ensure it's an array and trim whitespace from camera names
+            if (Array.isArray(parsed)) {
+                return parsed.map(c => (c || '').toString().trim()).filter(c => c.length > 0);
+            }
+            return [];
+        } catch (e) {
+            console.error("Error reading camera_access:", e);
+            return [];
+        }
+    }, []);
+
+    // Check if user has permission for a specific camera and activity
+    // activityType: 'view', 'ptz', 'export' etc.
+    const hasCameraPermission = useCallback((cameraName, activityType) => {
+        if (!cameraName) return false;
+        const camName = cameraName.toString().trim();
+
+        // Check permanent camera access list first
+        const cameraAccessList = getCameraAccess();
+        if (cameraAccessList.includes(camName)) {
+            return true;
+        }
+
+        // Check temporary camera-specific permissions
+        // Format: moduleName = "camera:<cameraName>", activityName = activityType
+        const active = readTempPermissions();
+        return active.some(
+            (t) => t.moduleName === `camera:${camName}` &&
+                t.activityName === activityType &&
+                t.expiresAt > Date.now()
+        );
+    }, [getCameraAccess, readTempPermissions]);
+
     // write helper that deduplicates by id and triggers a refresh
     const writeTempPermissions = useCallback((arr) => {
         try {
@@ -93,6 +132,7 @@ export const PermissionProvider = ({ children }) => {
     }, [stateKey, readTempPermissions, revokeTempPermissionById]);
 
     // grant a temporary permission (frontend helper). Persist to localStorage.
+    // For camera-based permissions, use moduleName = "camera:<cameraName>" and activityName = "view"|"ptz"|"export"
     const grantTempPermission = useCallback((moduleName, activityName, durationMs, meta = {}) => {
         const now = Date.now();
         const expiresAt = now + durationMs;
@@ -105,6 +145,12 @@ export const PermissionProvider = ({ children }) => {
         tempTimeouts.current[id] = setTimeout(() => revokeTempPermissionById(id), durationMs + 1000);
         return id;
     }, [readTempPermissions, writeTempPermissions, revokeTempPermissionById]);
+
+    // Helper function to grant temporary camera permission
+    // cameraName: the camera name, activityType: 'view'|'ptz'|'export'
+    const grantTempCameraPermission = useCallback((cameraName, activityType, durationMs, meta = {}) => {
+        return grantTempPermission(`camera:${cameraName}`, activityType, durationMs, meta);
+    }, [grantTempPermission]);
 
 
     // main permission checker (verifies permanent and temporary)
@@ -128,6 +174,7 @@ export const PermissionProvider = ({ children }) => {
 
     // Request temporary permission: tries backend, falls back to local grant (frontend-only)
     // durationMinutes: integer minutes
+    // For camera-based permissions, moduleName should be "camera:<cameraName>" and activityName = "view"|"ptz"|"export"
     const requestTemporaryPermission = useCallback(async (moduleName, activityName, durationMinutes = 5) => {
         const apiUrl = localStorage.getItem("api_node");
         const durationMs = durationMinutes * 60 * 1000;
@@ -170,6 +217,12 @@ export const PermissionProvider = ({ children }) => {
         // const id = grantTempPermission(moduleName, activityName, durationMs, { fallback: true });
         // return { granted: true, source: "local", id, expiresAt: Date.now() + durationMs };
     }, [readTempPermissions, writeTempPermissions]);
+
+    // Request temporary camera permission helper
+    // cameraName: the camera name, activityType: 'view'|'ptz'|'export'
+    const requestTempCameraPermission = useCallback(async (cameraName, activityType, durationMinutes = 5) => {
+        return requestTemporaryPermission(`camera:${cameraName}`, activityType, durationMinutes);
+    }, [requestTemporaryPermission]);
 
     // Send Admin response to the server
     const respondToPermissionRequest = useCallback(async (requestId, action, requestDetails) => {
@@ -294,12 +347,22 @@ export const PermissionProvider = ({ children }) => {
                     if (msg?.type === "PERMISSION_REQUEST") {
                         const role = localStorage.getItem("role");
                         if (role === "admin") {
+                            // Format display for camera-based permissions
+                            let displayModule = msg.module;
+                            let displayActivity = msg.activity;
+                            if (msg.module && msg.module.startsWith('camera:')) {
+                                const cameraName = msg.module.substring(7);
+                                displayModule = `Camera: ${cameraName}`;
+                                displayActivity = msg.activity === 'view' ? 'View/Play' :
+                                    msg.activity === 'ptz' ? 'PTZ Control' :
+                                        msg.activity === 'export' ? 'Export' : msg.activity;
+                            }
                             toast(
                                 ({ closeToast }) => (
                                     <div>
                                         <p className="font-bold text-sm">Permission Request</p>
                                         <p className="text-xs mt-1">
-                                            <b>{msg.username}</b>: {msg.module} - {msg.activity} ({msg.duration_minutes}m)
+                                            <b>{msg.username}</b>: {displayModule} - {displayActivity} ({msg.duration_minutes}m)
                                         </p>
                                         <div className="flex gap-2 mt-2">
                                             <button
@@ -341,12 +404,32 @@ export const PermissionProvider = ({ children }) => {
                                 const durationMs = (msg.duration_minutes || 5) * 60 * 1000;
                                 grantTempPermission(msg.module, msg.activity, durationMs, { grantedByServer: true, grantedBy: msg.adminUsername });
 
-                                toast.success(`Permission Granted: ${msg.module} - ${msg.activity}`, {
+                                // Format display for camera-based permissions
+                                let displayMsg = `${msg.module} - ${msg.activity}`;
+                                if (msg.module && msg.module.startsWith('camera:')) {
+                                    const cameraName = msg.module.substring(7);
+                                    const activityDisplay = msg.activity === 'view' ? 'View/Play' :
+                                        msg.activity === 'ptz' ? 'PTZ Control' :
+                                            msg.activity === 'export' ? 'Export' : msg.activity;
+                                    displayMsg = `Camera "${cameraName}" - ${activityDisplay}`;
+                                }
+
+                                toast.success(`Permission Granted: ${displayMsg}`, {
                                     position: "top-right",
                                     autoClose: 5000
                                 });
                             } else if (msg.action === 'reject') {
-                                toast.error(`Permission Rejected: ${msg.module} - ${msg.activity}`, {
+                                // Format display for camera-based permissions
+                                let displayMsg = `${msg.module} - ${msg.activity}`;
+                                if (msg.module && msg.module.startsWith('camera:')) {
+                                    const cameraName = msg.module.substring(7);
+                                    const activityDisplay = msg.activity === 'view' ? 'View/Play' :
+                                        msg.activity === 'ptz' ? 'PTZ Control' :
+                                            msg.activity === 'export' ? 'Export' : msg.activity;
+                                    displayMsg = `Camera "${cameraName}" - ${activityDisplay}`;
+                                }
+
+                                toast.error(`Permission Rejected: ${displayMsg}`, {
                                     position: "top-right",
                                     autoClose: 5000
                                 });
@@ -419,7 +502,12 @@ export const PermissionProvider = ({ children }) => {
         grantTempPermission,
         revokeTempPermissionById,
         readTempPermissions,
-    }), [hasPermission, updatePermissions, requestTemporaryPermission, grantTempPermission, revokeTempPermissionById, readTempPermissions, stateKey]);
+        // Camera-based permission functions
+        getCameraAccess,
+        hasCameraPermission,
+        grantTempCameraPermission,
+        requestTempCameraPermission,
+    }), [hasPermission, updatePermissions, requestTemporaryPermission, grantTempPermission, revokeTempPermissionById, readTempPermissions, getCameraAccess, hasCameraPermission, grantTempCameraPermission, requestTempCameraPermission, stateKey]);
 
     return (
         <PermissionContext.Provider value={contextValue}>

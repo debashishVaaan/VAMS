@@ -12,7 +12,7 @@ import { usePermission } from "../PermissionContext";
 
 
 export default function Login() {
-  const { updatePermissions, grantTempPermission, readTempPermissions, revokeTempPermissionById } = usePermission();
+  const { updatePermissions, readTempPermissions, revokeTempPermissionById } = usePermission();
   const apiUrl = localStorage.getItem("api");
   const url = apiUrl + "users/";
 
@@ -62,12 +62,19 @@ export default function Login() {
         localStorage.setItem("username", data.username);
         localStorage.setItem("role", data.role);
         // Persist camera access info if provided by the server
-        if (data.camera_access !== undefined) {
-          if (typeof data.camera_access === "object") {
-            localStorage.setItem("camera_access", JSON.stringify(data.camera_access.split(',')));
-          } else {
-            localStorage.setItem("camera_access", (data.camera_access).split(','));
+        // Ensure it's stored as a proper JSON array
+        if (data.camera_access !== undefined && data.camera_access !== null) {
+          let cameraAccessArray = [];
+          if (Array.isArray(data.camera_access)) {
+            cameraAccessArray = data.camera_access;
+          } else if (typeof data.camera_access === "string") {
+            // Handle comma-separated string
+            cameraAccessArray = data.camera_access.split(',').map(c => c.trim()).filter(c => c.length > 0);
           }
+          localStorage.setItem("camera_access", JSON.stringify(cameraAccessArray));
+        } else {
+          // Initialize as empty array if not provided
+          localStorage.setItem("camera_access", JSON.stringify([]));
         }
 
 
@@ -76,7 +83,7 @@ export default function Login() {
           localStorage.setItem("role_rights", JSON.stringify(data.role_rights));
           updatePermissions(data.role_rights);
 
-          // Setup initial temporary role rights using PermissionContext helpers
+          // Clear any existing temp permissions from previous sessions
           try {
             // clear any existing temp permissions
             const existing = readTempPermissions() || [];
@@ -84,31 +91,8 @@ export default function Login() {
               if (t && t.id) revokeTempPermissionById(t.id);
             });
 
-            const role = (data.role || "").toString().toLowerCase();
-            const modules = [
-              { module: "Livestream", activity: "View" },
-              { module: "Livestream", activity: "PTZ" },
-              { module: "Replay", activity: "View" },
-              { module: "Replay", activity: "Export" },
-            ];
-
-            if (role === "admin" || role === "operator") {
-              const durationMs = 70 * 365 * 24 * 60 * 60 * 1000; // 70 years - adjust if needed
-              modules.forEach((m) => {
-                try {
-                  grantTempPermission(m.module, m.activity, durationMs);
-                } catch (e) {
-                  console.warn("grantTempPermission failed for", m, e);
-                }
-              });
-            } else {
-              // ensure temp_role_rights is an empty array for other roles
-              try {
-                localStorage.setItem("temp_role_rights", JSON.stringify([]));
-              } catch (e) {
-                console.warn("Failed to write empty temp_role_rights", e);
-              }
-            }
+            // Initialize empty temp_role_rights - camera-based permissions will be requested as needed
+            localStorage.setItem("temp_role_rights", JSON.stringify([]));
           } catch (e) {
             console.warn("Failed to initialize temp_role_rights:", e);
             try { localStorage.setItem("temp_role_rights", JSON.stringify([])); } catch (er) { }

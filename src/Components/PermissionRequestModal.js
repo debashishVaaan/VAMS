@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { usePermission } from '../PermissionContext';
 
-export default function PermissionRequestModal({ open, onClose, moduleName = 'camera', activityName = 'ptz', onResult }) {
+export default function PermissionRequestModal({ open, onClose, moduleName = 'camera', activityName = 'view', cameraName = null, onResult }) {
     const [hours, setHours] = useState(0);
     const [minutes, setMinutes] = useState(5); // Default 5 mins
     const [loading, setLoading] = useState(false);
-    const { requestTemporaryPermission } = usePermission();
+    const { requestTemporaryPermission, requestTempCameraPermission } = usePermission();
 
     // Reset state when modal opens
     useEffect(() => {
@@ -16,6 +16,17 @@ export default function PermissionRequestModal({ open, onClose, moduleName = 'ca
     }, [open]);
 
     if (!open) return null;
+
+    // Format display text for the permission being requested
+    const getDisplayText = () => {
+        if (cameraName) {
+            const activityDisplay = activityName === 'view' ? 'View/Play' :
+                activityName === 'ptz' ? 'PTZ Control' :
+                    activityName === 'export' ? 'Export' : activityName;
+            return `Camera "${cameraName}" - ${activityDisplay}`;
+        }
+        return `${moduleName} - ${activityName}`;
+    };
 
     const submit = async () => {
         const totalMinutes = (parseInt(hours) || 0) * 60 + (parseInt(minutes) || 0);
@@ -32,7 +43,14 @@ export default function PermissionRequestModal({ open, onClose, moduleName = 'ca
 
         setLoading(true);
         try {
-            const res = await requestTemporaryPermission(moduleName, activityName, totalMinutes);
+            let res;
+            if (cameraName) {
+                // Use camera-specific permission request
+                res = await requestTempCameraPermission(cameraName, activityName, totalMinutes);
+            } else {
+                // Use module-based permission request (legacy)
+                res = await requestTemporaryPermission(moduleName, activityName, totalMinutes);
+            }
             // res: { granted: bool, source, id?, expiresAt?, requestId?, message? }
             onResult && onResult(res);
         } catch (e) {
@@ -64,7 +82,7 @@ export default function PermissionRequestModal({ open, onClose, moduleName = 'ca
                     </div>
                     <h3 className="text-xl font-bold text-gray-900 dark:text-white">Request Access</h3>
                     <p className="text-gray-500 dark:text-gray-400 mt-2 text-sm">
-                        You need temporary permission to access <span className="font-medium text-gray-700 dark:text-gray-300">{moduleName} - {activityName}</span>.
+                        You need temporary permission to access <span className="font-medium text-gray-700 dark:text-gray-300">{getDisplayText()}</span>.
                     </p>
                 </div>
 

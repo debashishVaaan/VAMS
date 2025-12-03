@@ -44,11 +44,12 @@ const GRID_SIZE_4 = 4;
 export default function Replay() {
   const [selectedDate, setSelectedDate] = useState(new Date());
 
-  const { hasPermission } = usePermission();
+  const { hasPermission, hasCameraPermission, getCameraAccess } = usePermission();
   const [permModalOpen, setPermModalOpen] = useState(false);
   const permModuleRef = useRef(null);
   const permActivityRef = useRef(null);
   const permActionRef = useRef(null);
+  const permCameraRef = useRef(null); // Track camera for camera-specific permission requests
 
   const ensurePermission = useCallback((moduleName, activityName, action) => {
     try {
@@ -64,6 +65,7 @@ export default function Replay() {
     permActionRef.current = action;
     permModuleRef.current = moduleName;
     permActivityRef.current = activityName;
+    permCameraRef.current = null; // Clear camera ref for module-level requests
 
     const toastId = toast.error(
       <div className="flex flex-col gap-2">
@@ -91,6 +93,49 @@ export default function Replay() {
     );
   }, [hasPermission]);
 
+  // Camera-specific permission check for view/export operations
+  const ensureCameraPermission = useCallback((cameraName, activityType, action) => {
+    try {
+      if (hasCameraPermission(cameraName, activityType)) {
+        console.log(`Camera permission granted for ${cameraName}:${activityType}`);
+        action && action();
+        return;
+      }
+    } catch (e) {
+      console.error('hasCameraPermission check failed', e);
+    }
+    console.log(`Camera permission asking for ${cameraName}:${activityType}`);
+    permActionRef.current = action;
+    permCameraRef.current = cameraName;
+    permActivityRef.current = activityType;
+    permModuleRef.current = null; // Clear module ref for camera-level requests
+
+    const toastId = toast.error(
+      <div className="flex flex-col gap-2">
+        <span>You do not have permission to {activityType} camera: {cameraName}</span>
+        <button
+          onClick={() => {
+            setPermModalOpen(true);
+            toast.dismiss(toastId);
+          }}
+          className="bg-white text-red-600 px-3 py-1 rounded text-xs font-bold hover:bg-gray-100 transition-colors w-fit"
+        >
+          Request Permission
+        </button>
+      </div>,
+      {
+        position: "top-right",
+        autoClose: 5000,
+        hideProgressBar: false,
+        closeOnClick: false,
+        pauseOnHover: true,
+        draggable: true,
+        progress: undefined,
+        theme: "colored",
+      }
+    );
+  }, [hasCameraPermission]);
+
   const handlePermResult = (res) => {
     if (res && res.granted) {
       try {
@@ -100,6 +145,7 @@ export default function Replay() {
       }
     }
     permActionRef.current = null;
+    permCameraRef.current = null; // Reset camera ref
     setPermModalOpen(false);
   };
 
@@ -221,8 +267,11 @@ export default function Replay() {
     const camera = ev.dataTransfer.getData("text");
     const id = ev.target.id;
     const id_number = parseInt(id[id.length - 1]) - 1;
-    setCameraName(camera);
-    getVideoList(camera, id_number);
+    // Check camera-specific permission for view before proceeding
+    ensureCameraPermission(camera, "view", () => {
+      setCameraName(camera);
+      getVideoList(camera, id_number);
+    });
   }
 
   function getVideoList(cameraName, count = videoCount) {
@@ -460,7 +509,7 @@ export default function Replay() {
   }
 
   function addVideo(camera, videos, count = videoCount) {
-    ensurePermission("Replay", "View", () => {
+    ensureCameraPermission(camera, "view", () => {
       const center = document.getElementById("cen-" + parseInt(count + 1));
       center.innerText = camera;
       let video = document.getElementById("hls-" + parseInt(count + 1));
@@ -1219,7 +1268,11 @@ export default function Replay() {
                   />
                   <button
                     onClick={() => {
-                      ensurePermission("Replay", "Export", () => {
+                      if (!cameraName) {
+                        window.alert("Please Select a Camera");
+                        return;
+                      }
+                      ensureCameraPermission(cameraName, "export", () => {
                         startExport();
                       });
                     }}
@@ -1487,7 +1540,11 @@ export default function Replay() {
                       />
                       <button
                         onClick={() => {
-                          ensurePermission("Replay", "Export", () => {
+                          if (!cameraName) {
+                            window.alert("Please Select a Camera");
+                            return;
+                          }
+                          ensureCameraPermission(cameraName, "export", () => {
                             startExport();
                           });
                         }}
@@ -1567,13 +1624,14 @@ export default function Replay() {
         <div className="py-4 overflow-y-auto">
           <ul className="space-y-2 font-medium mt-2">
             {cameraList.map((camera) => {
+              const hasAccess = hasCameraPermission(camera, "view");
               return (
                 <li draggable="true" onDragStart={(ev) => {
-                  ensurePermission("Replay", "View", () => {
+                  ensureCameraPermission(camera, "view", () => {
                     dragStartHandle(ev)
                   });
                 }
-                }>
+                } style={{ opacity: hasAccess ? 1 : 0.5 }}>
                   <a
                     href="#"
                     className="flex items-center p-2 rounded-lg text-white hover:bg-gray-700"
@@ -1581,7 +1639,7 @@ export default function Replay() {
                     <FaVideo />
                     <span
                       onClick={(e) => {
-                        ensurePermission("Replay", "View", () => {
+                        ensureCameraPermission(camera, "view", () => {
                           setCameraName(e.target.innerText);
                           getVideoList(e.target.innerText);
                         })
@@ -1766,11 +1824,7 @@ export default function Replay() {
               </div>
               <video
                 onDragOver={(ev) => dragOverHandler(ev)}
-                onDrop={(ev) => {
-                  ensurePermission("Replay", "View", () => {
-                    dropHandler(ev);
-                  });
-                }}
+                onDrop={(ev) => dropHandler(ev)}
                 onTimeUpdate={() => setIST(0)}
                 onEnded={() => endfunction(0)}
                 autoPlay
@@ -1783,11 +1837,7 @@ export default function Replay() {
               ></video>
               <video
                 onDragOver={(ev) => dragOverHandler(ev)}
-                onDrop={(ev) => {
-                  ensurePermission("Replay", "View", () => {
-                    dropHandler(ev);
-                  });
-                }}
+                onDrop={(ev) => dropHandler(ev)}
                 onTimeUpdate={() => setIST(0)}
                 onEnded={() => endfunction(0)}
                 autoPlay
@@ -1872,11 +1922,7 @@ export default function Replay() {
               </div>
               <video
                 onDragOver={(ev) => dragOverHandler(ev)}
-                onDrop={(ev) => {
-                  ensurePermission("Replay", "View", () => {
-                    dropHandler(ev);
-                  });
-                }}
+                onDrop={(ev) => dropHandler(ev)}
                 onTimeUpdate={() => setIST(1)}
                 onEnded={() => endfunction(1)}
                 autoPlay
@@ -1889,11 +1935,7 @@ export default function Replay() {
               ></video>
               <video
                 onDragOver={(ev) => dragOverHandler(ev)}
-                onDrop={(ev) => {
-                  ensurePermission("Replay", "View", () => {
-                    dropHandler(ev);
-                  });
-                }}
+                onDrop={(ev) => dropHandler(ev)}
                 onTimeUpdate={() => setIST(1)}
                 onEnded={() => endfunction(1)}
                 autoPlay
@@ -1977,11 +2019,7 @@ export default function Replay() {
               </div>
               <video
                 onDragOver={(ev) => dragOverHandler(ev)}
-                onDrop={(ev) => {
-                  ensurePermission("Replay", "View", () => {
-                    dropHandler(ev);
-                  });
-                }}
+                onDrop={(ev) => dropHandler(ev)}
                 onTimeUpdate={() => setIST(2)}
                 onEnded={() => endfunction(2)}
                 autoPlay
@@ -1994,11 +2032,7 @@ export default function Replay() {
               ></video>
               <video
                 onDragOver={(ev) => dragOverHandler(ev)}
-                onDrop={(ev) => {
-                  ensurePermission("Replay", "View", () => {
-                    dropHandler(ev);
-                  });
-                }}
+                onDrop={(ev) => dropHandler(ev)}
                 onTimeUpdate={() => setIST(2)}
                 onEnded={() => endfunction(2)}
                 autoPlay
@@ -2082,11 +2116,7 @@ export default function Replay() {
               </div>
               <video
                 onDragOver={(ev) => dragOverHandler(ev)}
-                onDrop={(ev) => {
-                  ensurePermission("Replay", "View", () => {
-                    dropHandler(ev);
-                  });
-                }}
+                onDrop={(ev) => dropHandler(ev)}
                 onTimeUpdate={() => setIST(3)}
                 onEnded={() => endfunction(3)}
                 autoPlay
@@ -2099,11 +2129,7 @@ export default function Replay() {
               ></video>
               <video
                 onDragOver={(ev) => dragOverHandler(ev)}
-                onDrop={(ev) => {
-                  ensurePermission("Replay", "View", () => {
-                    dropHandler(ev);
-                  });
-                }}
+                onDrop={(ev) => dropHandler(ev)}
                 onTimeUpdate={() => setIST(3)}
                 onEnded={() => endfunction(3)}
                 autoPlay
@@ -2260,6 +2286,7 @@ export default function Replay() {
         onClose={() => setPermModalOpen(false)}
         moduleName={permModuleRef.current}
         activityName={permActivityRef.current}
+        cameraName={permCameraRef.current}
         onResult={handlePermResult}
       />
     </>

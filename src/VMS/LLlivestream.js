@@ -75,20 +75,78 @@ import PermissionRequestModal from "../Components/PermissionRequestModal";
 
 export default function LLLive() {
   const [motioncamera, setmotioncamera] = useState("");
-  const { hasPermission } = usePermission();
+  const { hasPermission, hasCameraPermission, getCameraAccess } = usePermission();
 
-  // Remove all cameras if permission is lost/expired
+  // Track camera access list for re-renders when it changes
+  const [cameraAccessList, setCameraAccessList] = useState(() => getCameraAccess());
+
+  // Refresh camera access list periodically and on focus
   useEffect(() => {
-    if (!hasPermission("Livestream", "View")) {
-      removeAll();
-    }
-  }, [hasPermission]);
+    const refreshAccess = () => setCameraAccessList(getCameraAccess());
+    refreshAccess();
+    window.addEventListener('focus', refreshAccess);
+    const interval = setInterval(refreshAccess, 5000); // refresh every 5s
+    return () => {
+      window.removeEventListener('focus', refreshAccess);
+      clearInterval(interval);
+    };
+  }, [getCameraAccess]);
 
   const [permModalOpen, setPermModalOpen] = useState(false);
   const permModuleRef = useRef(null);
   const permActivityRef = useRef(null);
   const permActionRef = useRef(null);
+  const permCameraRef = useRef(null); // For camera-based permissions
 
+  // Camera-based permission check function
+  const ensureCameraPermission = (cameraName, activityType, action) => {
+    try {
+      if (hasCameraPermission(cameraName, activityType)) {
+        console.log("Camera permission granted for", cameraName, activityType);
+        action && action();
+        return;
+      }
+    } catch (e) {
+      console.error('hasCameraPermission check failed', e);
+    }
+
+    // Store camera info for the permission request modal
+    permActionRef.current = action;
+    permCameraRef.current = cameraName;
+    permActivityRef.current = activityType;
+    permModuleRef.current = null; // Clear module ref to indicate camera-based permission
+
+    const activityDisplay = activityType === 'view' ? 'View/Play' :
+      activityType === 'ptz' ? 'PTZ Control' :
+        activityType === 'export' ? 'Export' : activityType;
+
+    const toastId = toast.error(
+      <div className="flex flex-col gap-2">
+        <span>You do not have permission for {activityDisplay} on camera "{cameraName}"</span>
+        <button
+          onClick={() => {
+            setPermModalOpen(true);
+            toast.dismiss(toastId);
+          }}
+          className="bg-white text-red-600 px-3 py-1 rounded text-xs font-bold hover:bg-gray-100 transition-colors w-fit"
+        >
+          Request Permission
+        </button>
+      </div>,
+      {
+        position: "top-right",
+        autoClose: 5000,
+        hideProgressBar: false,
+        closeOnClick: false,
+        pauseOnHover: true,
+        draggable: true,
+        progress: undefined,
+        theme: "colored",
+      }
+    );
+  };
+
+  // Legacy module-based permission check (kept for backwards compatibility if needed)
   const ensurePermission = (moduleName, activityName, action) => {
     try {
       if (hasPermission(moduleName, activityName)) {
@@ -102,6 +160,7 @@ export default function LLLive() {
     permActionRef.current = action;
     permModuleRef.current = moduleName;
     permActivityRef.current = activityName;
+    permCameraRef.current = null; // Clear camera ref for module-based permission
 
     const toastId = toast.error(
       <div className="flex flex-col gap-2">
@@ -138,7 +197,10 @@ export default function LLLive() {
       }
     }
     permActionRef.current = null;
+    permCameraRef.current = null;
     setPermModalOpen(false);
+    // Refresh camera access list after permission change
+    setCameraAccessList(getCameraAccess());
   };
   const [smallRotate, setSmallRotate] = useState(false);
   const [smallGrid, setSmallGrid] = useState(false);
@@ -1897,8 +1959,15 @@ export default function LLLive() {
       }
     };
 
-    // request permission to view livestream if needed, then perform
-    ensurePermission('camera', 'view', performDrop);
+    // For camera drag, get the camera name and check permission for that specific camera
+    if (flagForVideoDrag == false && flagForGroupDrag == false) {
+      const cameraName = ev.dataTransfer.getData("text");
+      ensureCameraPermission(cameraName, 'view', performDrop);
+    } else {
+      // For video swapping or group drag, just perform the action
+      // (individual cameras in group will be checked as needed)
+      performDrop();
+    }
   }
 
   async function rotateCameras() {
@@ -4233,17 +4302,12 @@ export default function LLLive() {
                   <span
                     draggable="true"
                     onDragStart={(e) => {
-                      if (!hasPermission("Livestream", "View")) {
-                        e.preventDefault();
-                        ensurePermission("Livestream", "View");
-                        return;
-                      }
                       dragStartHandleGroup(e);
                     }}
-                    onClick={() => ensurePermission("Livestream", "View", () => {
+                    onClick={() => {
                       playGroup(group);
                       logActivity("Played Group ", group.group_name || group.all_cameras_group || "Unnamed Group");
-                    })}
+                    }}
                     className="flex-grow" // Allow group name to take space
                   >
                     {group.group_name || group.all_cameras_group}
@@ -4259,27 +4323,34 @@ export default function LLLive() {
                   <ul className="pl-4 mt-1 space-y-1">
                     {(group.camera_groups || group.all_cameras)?.map((device, deviceIndex) => {
                       if (device.device_name) {
+                        const hasAccess = cameraAccessList.includes(device.device_name);
                         return (
                           <li
                             key={device.device_name || deviceIndex}
                             draggable="true"
                             onDragStart={(e) => {
-                              if (!hasPermission("Livestream", "View")) {
-                                e.preventDefault();
-                                ensurePermission("Livestream", "View");
-                                return;
-                              }
                               dragStartHandle(e);
-                            }} // Use standard camera drag handler
-                            className="flex items-center p-2 rounded-lg text-white hover:bg-gray-600 text-sm"
-                            onClick={(event) => ensurePermission("Livestream", "View", () => {
-                              addVideo(event);
-                              logActivity(`Added Camera ${device.device_name} Livestream to grid`)
-                            })} // Add video on click
-                            title={`Add ${device.device_name} to grid`}
+                            }}
+                            className={`flex items-center p-2 rounded-lg text-sm cursor-pointer transition-all ${hasAccess
+                                ? 'text-white hover:bg-gray-600 bg-gray-700/50 border-l-2 border-green-500'
+                                : 'text-gray-400 hover:bg-gray-700/50 opacity-60 border-l-2 border-gray-500'
+                              }`}
+                            onClick={(event) => {
+                              if (hasAccess) {
+                                addVideo(event);
+                                logActivity(`Added Camera ${device.device_name} Livestream to grid`);
+                              } else {
+                                ensureCameraPermission(device.device_name, 'view', () => {
+                                  addVideo(event);
+                                  logActivity(`Added Camera ${device.device_name} Livestream to grid`);
+                                });
+                              }
+                            }}
+                            title={hasAccess ? `Add ${device.device_name} to grid` : `Request access to ${device.device_name}`}
                           >
-                            <FaVideo className="mr-2" />
-                            <span className="w-full">{device.device_name}</span> {/* Ensure span text is targeted by addVideo */}
+                            <FaVideo className={`mr-2 ${hasAccess ? 'text-green-400' : 'text-gray-500'}`} />
+                            <span className="w-full">{device.device_name}</span>
+                            {!hasAccess && <span className="text-xs text-yellow-500 ml-1">🔒</span>}
                           </li>
                         );
                       }
@@ -4341,7 +4412,7 @@ export default function LLLive() {
               <div>
                 <label htmlFor="brightness-range" className="block mb-1 text-xs font-medium text-white">Brightness ({brightness.toFixed(0)}%)</label>
                 <input id="brightness-range" type="range" min="0" max="100" value={brightness} onChange={(e) => {
-                  ensurePermission("Livestream", "PTZ", () => {
+                  ensureCameraPermission(currentCam.current, "ptz", () => {
                     changeBrightness(Number(e.target.value)); setBrightness(Number(e.target.value)); logActivity(`Changed Brightness to ${e.target.value}% for ${currentCam.current}`)
                   });
                 }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
@@ -4352,7 +4423,7 @@ export default function LLLive() {
               <div>
                 <label htmlFor="contrast-range" className="block mb-1 text-xs font-medium text-white">Contrast ({contrast.toFixed(0)}%)</label>
                 <input id="contrast-range" type="range" min="0" max="100" value={contrast} onChange={(e) => {
-                  ensurePermission("Livestream", "PTZ", () => {
+                  ensureCameraPermission(currentCam.current, "ptz", () => {
                     changeContrast(Number(e.target.value));
                     setContrast(Number(e.target.value));
                     logActivity(`Changed Contrast to ${e.target.value}% for ${currentCam.current}`)
@@ -4365,7 +4436,7 @@ export default function LLLive() {
               <div>
                 <label htmlFor="saturation-range" className="block mb-1 text-xs font-medium text-white">Saturation ({saturation.toFixed(0)}%)</label>
                 <input id="saturation-range" type="range" min="0" max="100" value={saturation} onChange={(e) => {
-                  ensurePermission("Livestream", "PTZ", () => {
+                  ensureCameraPermission(currentCam.current, "ptz", () => {
                     changeSaturation(Number(e.target.value));
                     setSaturation(Number(e.target.value));
                     logActivity(`Changed Saturation to ${e.target.value}% for ${currentCam.current}`)
@@ -4378,7 +4449,7 @@ export default function LLLive() {
               <div>
                 <label htmlFor="sharpness-range" className="block mb-1 text-xs font-medium text-white">Sharpness ({sharpness.toFixed(0)}%)</label>
                 <input id="sharpness-range" type="range" min="0" max="100" value={sharpness} onChange={(e) => {
-                  ensurePermission("Livestream", "PTZ", () => {
+                  ensureCameraPermission(currentCam.current, "ptz", () => {
                     changeSharpness(Number(e.target.value));
                     setSharpness(Number(e.target.value));
                     logActivity(`Changed Sharpness to ${e.target.value}% for ${currentCam.current}`)
@@ -4395,7 +4466,7 @@ export default function LLLive() {
                   id="resolution-select"
                   defaultValue=""
                   onChange={(e) => {
-                    ensurePermission("Livestream", "PTZ", () => {
+                    ensureCameraPermission(currentCam.current, "ptz", () => {
                       changeRes(e.target.value);
                       logActivity(`Changed Resolution to ${e.target.value} for ${currentCam.current}`)
                     });
@@ -4419,7 +4490,7 @@ export default function LLLive() {
                   id="framerate-select"
                   defaultValue=""
                   onChange={(e) => {
-                    ensurePermission("Livestream", "PTZ", () => {
+                    ensureCameraPermission(currentCam.current, "ptz", () => {
                       changeFrame(e.target.value)
                       logActivity(`Changed Framerate to ${e.target.value} fps for ${currentCam.current}`)
                     });
@@ -4460,7 +4531,7 @@ export default function LLLive() {
                     <li key={option}>
                       <input type="radio" id={`${setting.label}-${option}`} name={setting.label} value={option} className="hidden peer" checked={setting.state === option}
                         onChange={() => {
-                          ensurePermission("Livestream", "PTZ", () => {
+                          ensureCameraPermission(currentCam.current, "ptz", () => {
                             setting.setState(option); setting.changeFn(option); logActivity(` Changed ${setting.label} for camera ${currentCam.current}`)
                           })
                         }} />
@@ -4485,43 +4556,43 @@ export default function LLLive() {
             <div className="grid grid-cols-3 gap-1 justify-items-center w-4/5 mx-auto">
               {/* Row 1 */}
               <button title="Up-Left (Q)"
-                onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzUpLeft)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform -rotate-45" /></button>
-              <button title="Up (W)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzUp)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} onMouseLeave={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp /></button>
-              <button title="Up-Right (E)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzUpRight)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform rotate-45" /></button>
+                onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzUpLeft)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform -rotate-45" /></button>
+              <button title="Up (W)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzUp)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} onMouseLeave={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp /></button>
+              <button title="Up-Right (E)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzUpRight)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform rotate-45" /></button>
               {/* Row 2 */}
-              <button title="Left (A)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzLeft)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowLeft /></button>
-              <button title="Go Home" onClick={() => ensurePermission("Livestream", "PTZ", gotoHomePosition)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaDotCircle /></button>
-              <button title="Right (D)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzRight)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} onMouseLeave={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowRight /></button>
+              <button title="Left (A)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzLeft)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowLeft /></button>
+              <button title="Go Home" onClick={() => ensureCameraPermission(currentCam.current, "ptz", gotoHomePosition)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaDotCircle /></button>
+              <button title="Right (D)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzRight)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} onMouseLeave={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowRight /></button>
               {/* Row 3 */}
-              <button title="Down-Left (Z)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzDownLeft)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform rotate-45" /></button>
-              <button title="Down (S)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzDown)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} onMouseLeave={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown /></button>
-              <button title="Down-Right (C)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzDownRight)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform -rotate-45" /></button>
+              <button title="Down-Left (Z)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzDownLeft)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform rotate-45" /></button>
+              <button title="Down (S)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzDown)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} onMouseLeave={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown /></button>
+              <button title="Down-Right (C)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzDownRight)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform -rotate-45" /></button>
             </div>
 
             {/* Zoom Controls */}
             <div className="flex justify-between items-center text-sm text-white px-2">
-              <button title="Zoom In (PageUp)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzZoomIn)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
+              <button title="Zoom In (PageUp)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzZoomIn)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
               <span>Zoom</span>
-              <button title="Zoom Out (PageDown)" onMouseDown={() => ensurePermission("Livestream", "PTZ", continuePtzZoomOut)} onMouseUp={() => ensurePermission("Livestream", "PTZ", ptzStop)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
+              <button title="Zoom Out (PageDown)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzZoomOut)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
             </div>
 
             {/* Focus Controls */}
             <div className="flex justify-between items-center text-sm text-white px-2">
-              <button title="Focus Near (Home)" onClick={() => ensurePermission("Livestream", "PTZ", decreaseFocus)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
+              <button title="Focus Near (Home)" onClick={() => ensureCameraPermission(currentCam.current, "ptz", decreaseFocus)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
               <span>Focus</span>
-              <button title="Focus Far (End)" onClick={() => ensurePermission("Livestream", "PTZ", increaseFocus)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
+              <button title="Focus Far (End)" onClick={() => ensureCameraPermission(currentCam.current, "ptz", increaseFocus)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
             </div>
 
             {/* Iris Controls */}
             <div className="flex justify-between items-center text-sm text-white px-2">
-              <button title="Iris Open (Delete)" onClick={() => ensurePermission("Livestream", "PTZ", increaseIris)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
+              <button title="Iris Open (Delete)" onClick={() => ensureCameraPermission(currentCam.current, "ptz", increaseIris)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
               <span>Iris</span>
-              <button title="Iris Close (Insert)" onClick={() => ensurePermission("Livestream", "PTZ", decreaseIris)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
+              <button title="Iris Close (Insert)" onClick={() => ensureCameraPermission(currentCam.current, "ptz", decreaseIris)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
             </div>
 
             {/* Set Home Position */}
             <div className="px-2">
-              <button onClick={() => ensurePermission("Livestream", "PTZ", setHomePosition)} title="Set Current Position as Home" className="w-full text-center text-sm py-1 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
+              <button onClick={() => ensureCameraPermission(currentCam.current, "ptz", setHomePosition)} title="Set Current Position as Home" className="w-full text-center text-sm py-1 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500">
                 Set Home Position
               </button>
             </div>
@@ -4534,7 +4605,7 @@ export default function LLLive() {
               <div className="flex items-center space-x-2">
                 <select
                   id="preset-select"
-                  onChange={(e) => ensurePermission("Livestream", "PTZ", () => setSelectedPreset(e.target.value))}
+                  onChange={(e) => ensureCameraPermission(currentCam.current, "ptz", () => setSelectedPreset(e.target.value))}
                   className="block w-full text-sm py-1 pl-2 pr-8 border border-gray-500 rounded bg-gray-600 text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   <option value="">Select preset...</option>
@@ -4547,7 +4618,7 @@ export default function LLLive() {
                   <option value="preset3_token">Preset 3 (Audience)</option> */}
                 </select>
                 <button
-                  onClick={() => ensurePermission("Livestream", "PTZ", handleGoToPreset)}
+                  onClick={() => ensureCameraPermission(currentCam.current, "ptz", handleGoToPreset)}
                   title="Go to selected preset"
                   className="flex-shrink-0 text-center text-sm py-1 px-4 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
@@ -4568,11 +4639,11 @@ export default function LLLive() {
                   type="text"
                   id="new-preset-name"
                   placeholder="Enter preset name..."
-                  value={newPreset} onChange={(e) => ensurePermission("Livestream", "PTZ", () => setNewPreset(e.target.value))}
+                  value={newPreset} onChange={(e) => ensureCameraPermission(currentCam.current, "ptz", () => setNewPreset(e.target.value))}
                   className="block w-full text-sm py-1 pl-2 border border-gray-500 rounded bg-gray-600 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 <button
-                  onClick={() => ensurePermission("Livestream", "PTZ", handleSetNewPreset)}
+                  onClick={() => ensureCameraPermission(currentCam.current, "ptz", handleSetNewPreset)}
                   title="Set current position as a new preset"
                   className="flex-shrink-0 text-center text-sm py-1 px-4 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
@@ -4645,7 +4716,7 @@ export default function LLLive() {
               </div> */}
 
               <button
-                onClick={() => ensurePermission("Livestream", "PTZ", startTour)}
+                onClick={() => ensureCameraPermission(currentCam.current, "ptz", startTour)}
                 title="Start tour with selected presets"
                 className="w-full mt-2 text-center text-sm py-1 text-white rounded border border-gray-500 bg-gray-600 hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
@@ -4656,7 +4727,7 @@ export default function LLLive() {
             <div>
               <label htmlFor="zoom-speed-range" className="block mb-1 text-xs font-medium text-white">Zoom Speed ({(zoomSpeed * 100).toFixed(2)}%)</label>
               <input id="zoom-speed-range" type="range" min="0" max="1" step={0.05} value={zoomSpeed} onChange={(e) => {
-                ensurePermission("Livestream", "PTZ", () => {
+                ensureCameraPermission(currentCam.current, "ptz", () => {
                   changeZoomSpeed(Number(e.target.value)); setZoomSpeed(Number(e.target.value))
                 })
               }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
@@ -4664,7 +4735,7 @@ export default function LLLive() {
             <div>
               <label htmlFor="pan-speed-range" className="block mb-1 text-xs font-medium text-white">Pan Speed ({(panSpeed * 100).toFixed(2)}%)</label>
               <input id="pan-speed-range" type="range" min="0" max="1" step={0.05} value={panSpeed} onChange={(e) => {
-                ensurePermission("Livestream", "PTZ", () => {
+                ensureCameraPermission(currentCam.current, "ptz", () => {
                   changePanSpeed(Number(e.target.value)); setPanSpeed(Number(e.target.value))
                 })
               }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
@@ -4672,7 +4743,7 @@ export default function LLLive() {
             <div>
               <label htmlFor="tilt-speed-range" className="block mb-1 text-xs font-medium text-white">Tilt Speed ({(tiltSpeed * 100).toFixed(2)}%)</label>
               <input id="tilt-speed-range" type="range" min="0" max="1" step={0.05} value={tiltSpeed} onChange={(e) => {
-                ensurePermission("Livestream", "PTZ", () => {
+                ensureCameraPermission(currentCam.current, "ptz", () => {
                   changeTiltSpeed(Number(e.target.value)); setTiltSpeed(Number(e.target.value))
                 })
               }} className="w-full h-2 rounded-lg cursor-pointer bg-gray-700 range-thumb:bg-blue-500" />
@@ -5044,6 +5115,7 @@ export default function LLLive() {
               onClose={() => setPermModalOpen(false)}
               moduleName={permModuleRef.current}
               activityName={permActivityRef.current}
+              cameraName={permCameraRef.current}
               onResult={handlePermResult}
             />
             <VideoRotateModal
