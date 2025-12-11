@@ -44,54 +44,11 @@ const GRID_SIZE_4 = 4;
 export default function Replay() {
   const [selectedDate, setSelectedDate] = useState(new Date());
 
-  const { hasPermission, hasCameraPermission, getCameraAccess } = usePermission();
+  const { hasCameraPermission } = usePermission();
   const [permModalOpen, setPermModalOpen] = useState(false);
-  const permModuleRef = useRef(null);
   const permActivityRef = useRef(null);
   const permActionRef = useRef(null);
   const permCameraRef = useRef(null); // Track camera for camera-specific permission requests
-
-  const ensurePermission = useCallback((moduleName, activityName, action) => {
-    try {
-      if (hasPermission(moduleName, activityName)) {
-        console.log("Permission granted");
-        action && action();
-        return;
-      }
-    } catch (e) {
-      console.error('hasPermission check failed', e);
-    }
-    console.log("Permission asking");
-    permActionRef.current = action;
-    permModuleRef.current = moduleName;
-    permActivityRef.current = activityName;
-    permCameraRef.current = null; // Clear camera ref for module-level requests
-
-    const toastId = toast.error(
-      <div className="flex flex-col gap-2">
-        <span>You do not have permission for {activityName} in {moduleName}</span>
-        <button
-          onClick={() => {
-            setPermModalOpen(true);
-            toast.dismiss(toastId);
-          }}
-          className="bg-white text-red-600 px-3 py-1 rounded text-xs font-bold hover:bg-gray-100 transition-colors w-fit"
-        >
-          Request Permission
-        </button>
-      </div>,
-      {
-        position: "top-right",
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: false, // Prevent closing when clicking the button
-        pauseOnHover: true,
-        draggable: true,
-        progress: undefined,
-        theme: "colored",
-      }
-    );
-  }, [hasPermission]);
 
   // Camera-specific permission check for view/export operations
   const ensureCameraPermission = useCallback((cameraName, activityType, action) => {
@@ -108,7 +65,6 @@ export default function Replay() {
     permActionRef.current = action;
     permCameraRef.current = cameraName;
     permActivityRef.current = activityType;
-    permModuleRef.current = null; // Clear module ref for camera-level requests
 
     const toastId = toast.error(
       <div className="flex flex-col gap-2">
@@ -2284,7 +2240,6 @@ export default function Replay() {
       <PermissionRequestModal
         open={permModalOpen}
         onClose={() => setPermModalOpen(false)}
-        moduleName={permModuleRef.current}
         activityName={permActivityRef.current}
         cameraName={permCameraRef.current}
         onResult={handlePermResult}

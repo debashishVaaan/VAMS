@@ -10,6 +10,19 @@ export const PermissionProvider = ({ children }) => {
     const tempTimeouts = useRef({}); // for automatic revoke timers
     const wsRef = useRef(null);
     const listenersRef = useRef({}); // subscription callbacks for permission events
+    const ptzLocksRef = useRef({}); // cameraName -> { role, expiresAt }
+    const ptzLockTimersRef = useRef({});
+    const ptzLockListenersRef = useRef({});
+
+    const ROLE_PRIORITY = {
+        admin: 3,
+        supervisor: 2,
+        operator: 1,
+    };
+
+    const normalizeRole = useCallback((role) => {
+        return (role || "").toString().trim().toLowerCase();
+    }, []);
 
     // parse permanent role_rights
     useEffect(() => {
@@ -27,13 +40,14 @@ export const PermissionProvider = ({ children }) => {
     }, [stateKey]);
 
     // load and cleanup expired temporary permissions
+    // Only camera-scoped temporary permissions are supported now (moduleName must start with "camera:")
     const readTempPermissions = useCallback(() => {
         try {
             const raw = localStorage.getItem("temp_role_rights");
             if (!raw) return [];
             const arr = JSON.parse(raw);
             const now = Date.now();
-            const active = arr.filter((t) => t.expiresAt > now);
+            const active = arr.filter((t) => t.expiresAt > now && t?.moduleName?.startsWith("camera:"));
             if (active.length !== arr.length) {
                 localStorage.setItem("temp_role_rights", JSON.stringify(active));
             }
@@ -49,18 +63,22 @@ export const PermissionProvider = ({ children }) => {
     const getCameraAccess = useCallback(() => {
         try {
             const raw = localStorage.getItem("camera_access");
-            if (!raw) return [];
-            const parsed = JSON.parse(raw);
-            // Ensure it's an array and trim whitespace from camera names
-            if (Array.isArray(parsed)) {
-                return parsed.map(c => (c || '').toString().trim()).filter(c => c.length > 0);
-            }
-            return [];
+            const parsed = raw ? JSON.parse(raw) : [];
+            const cleanedBase = Array.isArray(parsed)
+                ? parsed.map((c) => (c || "").toString().trim()).filter((c) => c.length > 0)
+                : [];
+
+            const activeTemp = readTempPermissions()
+                .filter((t) => t && t.moduleName && t.moduleName.startsWith("camera:") && t.activityName === "view" && t.expiresAt > Date.now())
+                .map((t) => t.moduleName.slice(7).trim())
+                .filter((name) => name.length > 0);
+
+            return Array.from(new Set([...cleanedBase, ...activeTemp]));
         } catch (e) {
             console.error("Error reading camera_access:", e);
             return [];
         }
-    }, []);
+    }, [readTempPermissions]);
 
     // Check if user has permission for a specific camera and activity
     // activityType: 'view', 'ptz', 'export' etc.
@@ -132,8 +150,13 @@ export const PermissionProvider = ({ children }) => {
     }, [stateKey, readTempPermissions, revokeTempPermissionById]);
 
     // grant a temporary permission (frontend helper). Persist to localStorage.
-    // For camera-based permissions, use moduleName = "camera:<cameraName>" and activityName = "view"|"ptz"|"export"
+    // Only camera-based permissions are supported (moduleName = "camera:<cameraName>").
     const grantTempPermission = useCallback((moduleName, activityName, durationMs, meta = {}) => {
+        if (!moduleName?.startsWith("camera:")) {
+            console.warn("Temporary permissions are camera-scoped only; ignoring", moduleName, activityName);
+            return null;
+        }
+
         const now = Date.now();
         const expiresAt = now + durationMs;
         const id = `${moduleName}:${activityName}:${now}`;
@@ -172,13 +195,17 @@ export const PermissionProvider = ({ children }) => {
         );
     }, [permissions, readTempPermissions]);
 
-    // Request temporary permission: tries backend, falls back to local grant (frontend-only)
+    // Request temporary permission: camera-based only
     // durationMinutes: integer minutes
-    // For camera-based permissions, moduleName should be "camera:<cameraName>" and activityName = "view"|"ptz"|"export"
+    // moduleName must be "camera:<cameraName>" and activityName = "view"|"ptz"|"export"
     const requestTemporaryPermission = useCallback(async (moduleName, activityName, durationMinutes = 5) => {
+        if (!moduleName?.startsWith("camera:")) {
+            return { granted: false, message: "Temporary permissions are limited to specific cameras" };
+        }
+
         const apiUrl = localStorage.getItem("api_node");
         const durationMs = durationMinutes * 60 * 1000;
-        console.log("requesting temporary permission for", moduleName, activityName, durationMinutes);
+        console.log("requesting temporary camera permission for", moduleName, activityName, durationMinutes);
         // Try server-side request endpoint (implement on server to record + approve automatically or via admin)
         try {
             if (apiUrl) {
@@ -213,9 +240,8 @@ export const PermissionProvider = ({ children }) => {
             console.warn("Permission request server call failed, falling back to local grant", err);
         }
 
-        // Fallback: frontend-only grant (useful for PoC or environments without server support)
-        // const id = grantTempPermission(moduleName, activityName, durationMs, { fallback: true });
-        // return { granted: true, source: "local", id, expiresAt: Date.now() + durationMs };
+        // Fallback intentionally disabled for non-server flow to avoid uncontrolled module grants
+        return { granted: false, message: "Temporary permission request failed" };
     }, [readTempPermissions, writeTempPermissions]);
 
     // Request temporary camera permission helper
@@ -228,9 +254,13 @@ export const PermissionProvider = ({ children }) => {
     const respondToPermissionRequest = useCallback(async (requestId, action, requestDetails) => {
         const apiUrl = localStorage.getItem("api_node");
         const username = localStorage.getItem("username");
+        const isGroup = requestDetails?.type === "PERMISSION_GROUP_REQUEST" || Array.isArray(requestDetails?.cameras);
+        const endpoint = isGroup ? "permission_group_result" : "permission_response";
+        console.log("Responding to permission request", requestId, action, requestDetails);
+
         try {
             if (apiUrl) {
-                await fetch(apiUrl + "permission_response", {
+                await fetch(apiUrl + endpoint, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
@@ -253,6 +283,98 @@ export const PermissionProvider = ({ children }) => {
         listenersRef.current[id] = cb;
         return () => delete listenersRef.current[id];
     }, []);
+
+    const notifyPtzLockListeners = useCallback((event) => {
+        Object.values(ptzLockListenersRef.current).forEach((cb) => {
+            try {
+                cb(event);
+            } catch (e) {
+                console.error("ptz lock listener error", e);
+            }
+        });
+    }, []);
+
+    const onPtzLockEvent = useCallback((cb) => {
+        const id = Date.now().toString(36) + Math.random().toString(36).slice(2);
+        ptzLockListenersRef.current[id] = cb;
+        return () => delete ptzLockListenersRef.current[id];
+    }, []);
+
+    const clearPtzLock = useCallback((cameraName) => {
+        const cam = (cameraName || "").toString().trim();
+        if (!cam) return;
+        if (ptzLockTimersRef.current[cam]) {
+            clearTimeout(ptzLockTimersRef.current[cam]);
+            delete ptzLockTimersRef.current[cam];
+        }
+        if (ptzLocksRef.current[cam]) {
+            delete ptzLocksRef.current[cam];
+            notifyPtzLockListeners({ type: "PTZ_LOCK_CLEAR", cameraName: cam });
+        }
+    }, [notifyPtzLockListeners]);
+
+    const getPtzLock = useCallback((cameraName) => {
+        const cam = (cameraName || "").toString().trim();
+        if (!cam) return null;
+        const entry = ptzLocksRef.current[cam];
+        if (!entry) return null;
+        if (entry.expiresAt <= Date.now()) {
+            clearPtzLock(cam);
+            return null;
+        }
+        return {
+            ...entry,
+            remainingMs: entry.expiresAt - Date.now(),
+        };
+    }, [clearPtzLock]);
+
+    const isPtzLockedForUser = useCallback((cameraName) => {
+        const lock = getPtzLock(cameraName);
+        if (!lock) return { locked: false };
+
+        const userRole = normalizeRole(localStorage.getItem("role"));
+        const lockRank = ROLE_PRIORITY[normalizeRole(lock.role)] || 0;
+        const userRank = ROLE_PRIORITY[userRole] || 0;
+
+        console.log("PTZ lock check", cameraName, lock, userRole, lockRank, userRank);
+
+        if (lockRank > userRank) {
+            return {
+                locked: true,
+                lockRole: lock.role,
+                expiresAt: lock.expiresAt,
+                remainingMs: Math.max(0, lock.expiresAt - Date.now()),
+            };
+        }
+
+        return { locked: false };
+    }, [getPtzLock, normalizeRole]);
+
+    const handlePtzCommand = useCallback((msg) => {
+        const cameraName = (msg?.cameraName || msg?.camera || msg?.cameraIp || msg?.camName || "").toString().trim();
+        const senderRole = normalizeRole(msg?.clientRole || msg?.role || msg?.userRole);
+        if (!cameraName || !senderRole) return;
+
+        const now = Date.now();
+        const durationMs = 30_000;
+        const incomingRank = ROLE_PRIORITY[senderRole] || 0;
+        const existing = getPtzLock(cameraName);
+        if (existing && existing.expiresAt > now) {
+            const existingRank = ROLE_PRIORITY[normalizeRole(existing.role)] || 0;
+            // Do not downgrade a higher-rank lock
+            if (incomingRank < existingRank) return;
+        }
+
+        const expiresAt = now + durationMs;
+        ptzLocksRef.current[cameraName] = { role: senderRole, expiresAt };
+
+        if (ptzLockTimersRef.current[cameraName]) {
+            clearTimeout(ptzLockTimersRef.current[cameraName]);
+        }
+        ptzLockTimersRef.current[cameraName] = setTimeout(() => clearPtzLock(cameraName), durationMs + 250);
+
+        notifyPtzLockListeners({ type: "PTZ_LOCK", cameraName, role: senderRole, expiresAt });
+    }, [clearPtzLock, getPtzLock, normalizeRole, notifyPtzLockListeners]);
 
     // cross-tab sync for temp_role_rights
     useEffect(() => {
@@ -334,6 +456,10 @@ export const PermissionProvider = ({ children }) => {
             wsRef.current.onmessage = (ev) => {
                 try {
                     const msg = JSON.parse(ev.data);
+                    console.log("Permission WS message received", msg);
+                    if (msg?.type === "PTZ_COMMAND") {
+                        handlePtzCommand(msg);
+                    }
                     // notify subscribers first
                     Object.values(listenersRef.current).forEach((cb) => {
                         try {
@@ -390,7 +516,63 @@ export const PermissionProvider = ({ children }) => {
                                 ),
                                 {
                                     position: "top-right",
-                                    autoClose: 1000 * 30,
+                                    autoClose: 1000 * 10,
+                                    closeOnClick: false,
+                                    draggable: false,
+                                    hideProgressBar: false
+                                }
+                            );
+                        }
+                    } else if (msg?.type === "PERMISSION_GROUP_REQUEST") {
+                        const role = localStorage.getItem("role");
+                        if (role === "admin") {
+                            const groupLabel = msg.groupName || msg.group || "Camera Group";
+                            const cameraList = Array.isArray(msg.cameras) ? msg.cameras : [];
+                            const previewList = cameraList.slice(0, 3).join(", ");
+                            const moreSuffix = cameraList.length > 3 ? ` +${cameraList.length - 3} more` : "";
+                            const displayActivity = msg.activity === 'view' ? 'View/Play' :
+                                msg.activity === 'ptz' ? 'PTZ Control' :
+                                    msg.activity === 'export' ? 'Export' : msg.activity;
+
+                            toast(
+                                ({ closeToast }) => (
+                                    <div>
+                                        <p className="font-bold text-sm">Group Permission Request</p>
+                                        <p className="text-xs mt-1">
+                                            <b>{msg.username}</b>: {groupLabel} - {displayActivity} ({msg.duration_minutes}m)
+                                        </p>
+                                        {cameraList.length > 0 && (
+                                            <p className="text-[11px] mt-1 text-gray-200/80">
+                                                Cameras: {previewList}{moreSuffix}
+                                            </p>
+                                        )}
+                                        <div className="flex gap-2 mt-2">
+                                            <button
+                                                className="bg-green-600 text-white px-2 py-1 rounded text-xs hover:bg-green-700"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    respondToPermissionRequest(msg.requestId, 'grant', msg);
+                                                    closeToast();
+                                                }}
+                                            >
+                                                Grant
+                                            </button>
+                                            <button
+                                                className="bg-red-600 text-white px-2 py-1 rounded text-xs hover:bg-red-700"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    respondToPermissionRequest(msg.requestId, 'reject', msg);
+                                                    closeToast();
+                                                }}
+                                            >
+                                                Reject
+                                            </button>
+                                        </div>
+                                    </div>
+                                ),
+                                {
+                                    position: "top-right",
+                                    autoClose: 1000 * 10,
                                     closeOnClick: false,
                                     draggable: false,
                                     hideProgressBar: false
@@ -434,6 +616,78 @@ export const PermissionProvider = ({ children }) => {
                                     autoClose: 5000
                                 });
                             }
+                        }
+                    } else if (msg?.type === "ADMIN_CAMERA_ACCESS") {
+                        // Admin can directly add a camera to permanent access list when instructed by server
+                        const role = localStorage.getItem("role");
+                        if (role === "admin") {
+                            const camName = (msg.camera || msg.cameraName || "").toString().trim();
+                            if (camName.length > 0) {
+                                try {
+                                    const raw = localStorage.getItem("camera_access");
+                                    const parsed = raw ? JSON.parse(raw) : [];
+                                    const next = Array.isArray(parsed) ? Array.from(new Set([...parsed, camName])) : [camName];
+                                    localStorage.setItem("camera_access", JSON.stringify(next));
+                                    setStateKey((k) => k + 1);
+                                    toast.success(`Camera access added: ${camName}`, {
+                                        position: "top-right",
+                                        autoClose: 3000
+                                    });
+                                } catch (err) {
+                                    console.error("Failed to add camera_access entry", err);
+                                }
+                            }
+                        }
+                    } else if (msg?.type === "USER_CAMERA_ACCESS") {
+                        // Server instructs to replace the camera_access list for a specific user (based on username)
+                        try {
+                            const targetUser = msg.username || msg.targetUser;
+                            const currentUser = localStorage.getItem("username");
+                            if (!targetUser || targetUser !== currentUser) return;
+
+                            const cameraList = Array.isArray(msg.cameras) ? msg.cameras : [];
+                            const cleaned = cameraList
+                                .map((c) => (c || "").toString().trim())
+                                .filter((c) => c.length > 0);
+                            const unique = Array.from(new Set(cleaned));
+
+                            localStorage.setItem("camera_access", JSON.stringify(unique));
+                            setStateKey((k) => k + 1);
+                            toast.success(`Camera access list updated (${unique.length} cameras)`, {
+                                position: "top-right",
+                                autoClose: 3000
+                            });
+                        } catch (err) {
+                            console.error("Failed to replace camera_access list", err);
+                        }
+                    } else if (msg?.type === "PERMISSION_GROUP_RESULT") {
+                        // Grant temporary permissions for a list of cameras (group-based broadcast)
+                        const currentUser = localStorage.getItem("username");
+                        if (msg.targetUser && msg.targetUser !== currentUser) return;
+
+                        const cameraList = Array.isArray(msg.cameras) ? msg.cameras : [];
+                        const activity = msg.activity || "view";
+                        const durationMs = (msg.duration_minutes || 5) * 60 * 1000;
+                        const grantedCams = [];
+
+                        cameraList.forEach((cam) => {
+                            const camName = (cam || "").toString().trim();
+                            if (!camName) return;
+                            const id = grantTempPermission(`camera:${camName}`, activity, durationMs, {
+                                grantedByServer: true,
+                                grantedBy: msg.adminUsername,
+                                group: msg.groupName || msg.group
+                            });
+                            if (id) grantedCams.push(camName);
+                        });
+
+                        if (grantedCams.length) {
+                            const label = msg.groupName || msg.group || "group";
+                            const activityDisplay = activity === 'view' ? 'View/Play' : activity === 'ptz' ? 'PTZ Control' : activity === 'export' ? 'Export' : activity;
+                            toast.success(`Group permission granted (${activityDisplay}) for ${label}`, {
+                                position: "top-right",
+                                autoClose: 5000
+                            });
                         }
                     }
                 } catch (e) {
@@ -483,7 +737,7 @@ export const PermissionProvider = ({ children }) => {
             } catch (e) { }
             wsRef.current = null;
         };
-    }, [wsKey, grantTempPermission, respondToPermissionRequest]);
+    }, [wsKey, grantTempPermission, respondToPermissionRequest, handlePtzCommand]);
 
     // Update permanent permissions (called e.g. after login)
     const updatePermissions = useCallback((permissionsData) => {
@@ -507,7 +761,12 @@ export const PermissionProvider = ({ children }) => {
         hasCameraPermission,
         grantTempCameraPermission,
         requestTempCameraPermission,
-    }), [hasPermission, updatePermissions, requestTemporaryPermission, grantTempPermission, revokeTempPermissionById, readTempPermissions, getCameraAccess, hasCameraPermission, grantTempCameraPermission, requestTempCameraPermission, stateKey]);
+        onPermissionEvent,
+        // PTZ lock coordination
+        getPtzLock,
+        isPtzLockedForUser,
+        onPtzLockEvent,
+    }), [hasPermission, updatePermissions, requestTemporaryPermission, grantTempPermission, revokeTempPermissionById, readTempPermissions, getCameraAccess, hasCameraPermission, grantTempCameraPermission, requestTempCameraPermission, onPermissionEvent, getPtzLock, isPtzLockedForUser, onPtzLockEvent, stateKey]);
 
     return (
         <PermissionContext.Provider value={contextValue}>

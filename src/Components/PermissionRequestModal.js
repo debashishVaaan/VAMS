@@ -1,11 +1,23 @@
 import React, { useState, useEffect } from 'react';
 import { usePermission } from '../PermissionContext';
 
-export default function PermissionRequestModal({ open, onClose, moduleName = 'camera', activityName = 'view', cameraName = null, onResult }) {
+export default function PermissionRequestModal({
+    open,
+    onClose,
+    moduleName = 'camera',
+    activityName = 'view',
+    cameraName = null,
+    groupName = null,
+    cameras = [],
+    onResult,
+    onGroupRequest,
+}) {
     const [hours, setHours] = useState(0);
     const [minutes, setMinutes] = useState(5); // Default 5 mins
     const [loading, setLoading] = useState(false);
     const { requestTemporaryPermission, requestTempCameraPermission } = usePermission();
+
+    const isGroupRequest = Array.isArray(cameras) && cameras.length > 0;
 
     // Reset state when modal opens
     useEffect(() => {
@@ -19,6 +31,10 @@ export default function PermissionRequestModal({ open, onClose, moduleName = 'ca
 
     // Format display text for the permission being requested
     const getDisplayText = () => {
+        if (isGroupRequest) {
+            const label = groupName || 'Camera Group';
+            return `${label} (${cameras.length} cameras)`;
+        }
         if (cameraName) {
             const activityDisplay = activityName === 'view' ? 'View/Play' :
                 activityName === 'ptz' ? 'PTZ Control' :
@@ -44,12 +60,18 @@ export default function PermissionRequestModal({ open, onClose, moduleName = 'ca
         setLoading(true);
         try {
             let res;
-            if (cameraName) {
-                // Use camera-specific permission request
-                res = await requestTempCameraPermission(cameraName, activityName, totalMinutes);
+            if (isGroupRequest) {
+                if (typeof onGroupRequest !== 'function') {
+                    res = { granted: false, message: "Group request handler not provided" };
+                } else {
+                    res = await onGroupRequest({ groupName, cameras, activityName, durationMinutes: totalMinutes });
+                }
             } else {
-                // Use module-based permission request (legacy)
-                res = await requestTemporaryPermission(moduleName, activityName, totalMinutes);
+                if (!cameraName) {
+                    onResult && onResult({ granted: false, message: "Camera name is required for permission requests" });
+                    return;
+                }
+                res = await requestTempCameraPermission(cameraName, activityName, totalMinutes);
             }
             // res: { granted: bool, source, id?, expiresAt?, requestId?, message? }
             onResult && onResult(res);

@@ -8,6 +8,7 @@ import {
   FaCamera,
   FaChevronDown,
   FaMoon,
+  FaShieldAlt,
   FaSun,
   FaVideo,
 } from "react-icons/fa";
@@ -75,10 +76,27 @@ import PermissionRequestModal from "../Components/PermissionRequestModal";
 
 export default function LLLive() {
   const [motioncamera, setmotioncamera] = useState("");
-  const { hasPermission, hasCameraPermission, getCameraAccess } = usePermission();
+  const {
+    hasCameraPermission,
+    getCameraAccess,
+    onPermissionEvent,
+    getPtzLock,
+    isPtzLockedForUser,
+    onPtzLockEvent,
+  } = usePermission();
 
   // Track camera access list for re-renders when it changes
   const [cameraAccessList, setCameraAccessList] = useState(() => getCameraAccess());
+  const [ptzLocks, setPtzLocks] = useState({});
+  const lastPtzToastRef = useRef({});
+
+  const roleRank = (role) => {
+    const r = (role || "").toString().trim().toLowerCase();
+    if (r === "admin") return 3;
+    if (r === "supervisor") return 2;
+    if (r === "operator") return 1;
+    return 0;
+  };
 
   // Refresh camera access list periodically and on focus
   useEffect(() => {
@@ -92,11 +110,93 @@ export default function LLLive() {
     };
   }, [getCameraAccess]);
 
+  useEffect(() => {
+    if (typeof onPermissionEvent !== "function") return;
+
+    const unsubscribe = onPermissionEvent((event) => {
+      try {
+        if (!event || event.type !== "PERMISSION_RESULT") return;
+        if (!event.module || !event.module.startsWith("camera:")) return;
+        if (event.activity && event.activity !== "view") return;
+        const username = localStorage.getItem("username");
+        if (event.targetUser && event.targetUser !== username) return;
+
+        const cameraName = event.module.slice(7);
+        setCameraAccessList((prev) => {
+          const merged = new Set([...getCameraAccess(), ...prev]);
+          if (event.action === "grant") {
+            merged.add(cameraName);
+          } else if (event.action === "revoke") {
+            merged.delete(cameraName);
+          }
+          return Array.from(merged);
+        });
+      } catch (err) {
+        console.error("permission event handling failed", err);
+      }
+    });
+
+    return () => {
+      if (typeof unsubscribe === "function") {
+        unsubscribe();
+      }
+    };
+  }, [onPermissionEvent, getCameraAccess]);
+
+  useEffect(() => {
+    if (typeof onPtzLockEvent !== "function") return;
+
+    const unsubscribe = onPtzLockEvent((event) => {
+      if (!event || !event.cameraName) return;
+      setPtzLocks((prev) => {
+        const next = { ...prev };
+        if (event.type === "PTZ_LOCK") {
+          next[event.cameraName] = { role: event.role, expiresAt: event.expiresAt };
+        } else if (event.type === "PTZ_LOCK_CLEAR") {
+          delete next[event.cameraName];
+        }
+        return next;
+      });
+    });
+
+    return () => {
+      if (typeof unsubscribe === "function") unsubscribe();
+    };
+  }, [onPtzLockEvent]);
+
+  // When access list shrinks, drop any playing cameras that are no longer allowed.
+  useEffect(() => {
+    if (!cameraAccessList) return;
+
+    const allowed = new Set(cameraAccessList);
+    // Clean rotation pool so removed cameras are not reintroduced.
+    rotateList.current = (rotateList.current || []).filter((name) => allowed.has(name));
+
+    const centers = document.querySelectorAll('[id^="cen-"]');
+    centers.forEach((centerEl) => {
+      const idx = parseInt(centerEl.id.split('-')[1], 10);
+      if (Number.isNaN(idx)) return;
+
+      const currentName = (centerEl.innerText || "").trim();
+      if (!currentName) return;
+      if (!allowed.has(currentName)) {
+        removeVideo(idx);
+      }
+    });
+  }, [cameraAccessList]);
+
   const [permModalOpen, setPermModalOpen] = useState(false);
-  const permModuleRef = useRef(null);
+  const [permModalData, setPermModalData] = useState(null); // camera or group request context
   const permActivityRef = useRef(null);
   const permActionRef = useRef(null);
   const permCameraRef = useRef(null); // For camera-based permissions
+  const closePermModal = () => {
+    setPermModalOpen(false);
+    setPermModalData(null);
+    permActionRef.current = null;
+    permCameraRef.current = null;
+    permActivityRef.current = null;
+  };
 
   // Camera-based permission check function
   const ensureCameraPermission = (cameraName, activityType, action) => {
@@ -114,7 +214,7 @@ export default function LLLive() {
     permActionRef.current = action;
     permCameraRef.current = cameraName;
     permActivityRef.current = activityType;
-    permModuleRef.current = null; // Clear module ref to indicate camera-based permission
+    setPermModalData({ mode: 'camera', cameraName, activityName: activityType });
 
     const activityDisplay = activityType === 'view' ? 'View/Play' :
       activityType === 'ptz' ? 'PTZ Control' :
@@ -146,49 +246,21 @@ export default function LLLive() {
     );
   };
 
-  // Legacy module-based permission check (kept for backwards compatibility if needed)
-  const ensurePermission = (moduleName, activityName, action) => {
-    try {
-      if (hasPermission(moduleName, activityName)) {
-        console.log("Permission granted");
-        action && action();
-        return;
-      }
-    } catch (e) {
-      console.error('hasPermission check failed', e);
-    }
-    permActionRef.current = action;
-    permModuleRef.current = moduleName;
-    permActivityRef.current = activityName;
-    permCameraRef.current = null; // Clear camera ref for module-based permission
-
-    const toastId = toast.error(
-      <div className="flex flex-col gap-2">
-        <span>You do not have permission for {activityName} in {moduleName}</span>
-        <button
-          onClick={() => {
-            setPermModalOpen(true);
-            toast.dismiss(toastId);
-          }}
-          className="bg-white text-red-600 px-3 py-1 rounded text-xs font-bold hover:bg-gray-100 transition-colors w-fit"
-        >
-          Request Permission
-        </button>
-      </div>,
-      {
-        position: "top-right",
-        autoClose: 5000,
-        hideProgressBar: false,
-        closeOnClick: false, // Prevent closing when clicking the button
-        pauseOnHover: true,
-        draggable: true,
-        progress: undefined,
-        theme: "colored",
-      }
-    );
-  };
-
   const handlePermResult = (res) => {
+    const context = permModalData;
+
+    // Group request flow: server will approve later, just surface message and close.
+    if (context?.mode === 'group') {
+      if (res?.message) {
+        toast.info(res.message, { position: "top-right", autoClose: 4000 });
+      }
+      setPermModalOpen(false);
+      setPermModalData(null);
+      return;
+    }
+
+    // Camera flow
+    const pendingCamera = permCameraRef.current;
     if (res && res.granted) {
       try {
         permActionRef.current && permActionRef.current();
@@ -196,11 +268,86 @@ export default function LLLive() {
         console.error('permission action failed', e);
       }
     }
+
     permActionRef.current = null;
     permCameraRef.current = null;
     setPermModalOpen(false);
-    // Refresh camera access list after permission change
-    setCameraAccessList(getCameraAccess());
+    setPermModalData(null);
+
+    // Merge freshly granted camera access with persisted list so the drawer updates immediately.
+    setCameraAccessList(() => {
+      const baseList = [...getCameraAccess()];
+      if (res && res.granted && pendingCamera && !baseList.includes(pendingCamera)) {
+        baseList.push(pendingCamera);
+      }
+      return baseList;
+    });
+  };
+
+  const getPtzBlockStatus = (cameraName) => {
+    if (!cameraName) return { locked: false };
+
+    if (typeof isPtzLockedForUser === "function") {
+      const status = isPtzLockedForUser(cameraName);
+      console.log("PTZ lock status from context for", cameraName, status);
+      if (status) return status;
+    }
+
+    const entry = ptzLocks[cameraName];
+    if (!entry) return { locked: false };
+
+    const remainingMs = Math.max(0, entry.expiresAt - Date.now());
+    return {
+      locked: remainingMs > 0,
+      lockRole: entry.role,
+      expiresAt: entry.expiresAt,
+      remainingMs,
+    };
+  };
+
+  const blockPtzIfLocked = (cameraName) => {
+    const status = getPtzBlockStatus(cameraName);
+    if (status.locked) {
+      const seconds = Math.ceil((status.remainingMs || 0) / 1000);
+      const key = cameraName || "unknown";
+      const lastShown = lastPtzToastRef.current[key] || 0;
+      if (Date.now() - lastShown > 1500) {
+        const roleLabel = status.lockRole ? `a ${status.lockRole}` : "a higher role";
+        toast.warn(`PTZ locked by ${roleLabel}${seconds ? ` (${seconds}s)` : ""}`);
+        lastPtzToastRef.current[key] = Date.now();
+      }
+      return true;
+    }
+    return false;
+  };
+
+  const withPtzAccess = (camName, action) => {
+    if (!camName) return;
+    if (blockPtzIfLocked(camName)) return;
+    ensureCameraPermission(camName, "ptz", action);
+  };
+
+  const sendPtzCommand = (commandPathOrBuilder, { logLabel } = {}) => {
+    const camName = currentCam.current;
+    const camCfg = ptzCamerasList.current[camName];
+    if (!camCfg) return;
+    if (blockPtzIfLocked(camName)) return;
+
+    const url =
+      typeof commandPathOrBuilder === "function"
+        ? commandPathOrBuilder(camCfg, camName)
+        : `${api_node}${commandPathOrBuilder}/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}`;
+
+    withPtzAccess(camName, () => {
+      axios
+        .get(url)
+        .then(() => {
+          if (logLabel !== false) {
+            logActivity(logLabel || `PTZ command sent to camera ${camCfg[0]}`);
+          }
+        })
+        .catch((e) => console.log(e));
+    });
   };
   const [smallRotate, setSmallRotate] = useState(false);
   const [smallGrid, setSmallGrid] = useState(false);
@@ -227,6 +374,37 @@ export default function LLLive() {
   const apiUrl = localStorage.getItem("api");
   const wsUrl = localStorage.getItem("ws");
   const mode = localStorage.getItem("darkMode");
+  // Automatically attach current user role to all GET requests.
+  // This avoids editing every PTZ call — backend can read `req.query.role`.
+  useEffect(() => {
+    const interceptor = axios.interceptors.request.use(
+      (config) => {
+        try {
+          if ((config.method || "").toLowerCase() === "get") {
+            const role = localStorage.getItem("role") || "";
+            if (role) {
+              // Merge into existing params so we don't break calls that already use params
+              config.params = { ...(config.params || {}), role };
+              // If you prefer a header instead, replace the line above with:
+              // config.headers = { ...(config.headers || {}), 'X-User-Role': role };
+            }
+          }
+        } catch (e) {
+          console.warn("Failed to append role to request", e);
+        }
+        return config;
+      },
+      (error) => Promise.reject(error)
+    );
+
+    return () => {
+      try {
+        axios.interceptors.request.eject(interceptor);
+      } catch (e) {
+        // swallow eject errors
+      }
+    };
+  }, []);
   // const alarm = localStorage.getItem("alarms");
   const checkingInterval = useRef([]);
   const interval = useRef();
@@ -304,6 +482,37 @@ export default function LLLive() {
     { id: 'STOPPED_VEHICLE', name: 'stopped-vehicle' },
     { id: 'VIDEO_LOSS', name: 'video-loss' },
   ]), []);
+
+
+  const requestGroupPermission = async ({ groupName, cameras, activityName = "view", durationMinutes = 5 }) => {
+    if (!Array.isArray(cameras) || cameras.length === 0) {
+      const message = "No cameras in this group to request";
+      toast.warn(message);
+      return { granted: false, message };
+    }
+    console.log("Requesting group permission for", groupName, cameras, activityName, durationMinutes);
+    try {
+      const resp = await axios.post(`${api_node}permission_group_request`, {
+        groupName,
+        cameras,
+        activity: activityName,
+        duration_minutes: durationMinutes,
+        username: localStorage.getItem("username"),
+      });
+      if (resp?.data?.success) {
+        const message = resp?.data?.message || "Group permission request sent";
+        toast.success(message);
+        return { granted: false, requestId: resp?.data?.requestId || resp?.data?.id || null, message };
+      }
+      const message = resp?.data?.message || "Request submitted";
+      toast.warn(message);
+      return { granted: false, message };
+    } catch (err) {
+      console.error("Group permission request failed", err);
+      toast.error("Failed to send group request");
+      return { granted: false, error: err };
+    }
+  };
 
   useEffect(() => {
     const byType = {};
@@ -1095,7 +1304,7 @@ export default function LLLive() {
     // if(rotate){
     //   setInterval(rotateCameras,50000)
     // }
-  }, [rotate, grid, rotateList.current]);
+  }, [rotate, grid, rotateList.current, cameraAccessList]);
 
   useEffect(() => {
     getCamerasList();
@@ -1827,7 +2036,18 @@ export default function LLLive() {
             if (group.group_name == groupName) arr = group.camera_groups;
             else if (group.all_cameras_group == groupName)
               arr = group.all_cameras;
-            for (let device of arr) {
+
+            const accessibleDevices = (arr || []).filter((device) => {
+              const name = device?.device_name;
+              return name && cameraAccessList.includes(name);
+            });
+
+            if (accessibleDevices.length === 0) {
+              toast.warn("No accessible cameras in this group. Request access to view.");
+              return;
+            }
+
+            for (let device of accessibleDevices) {
               try {
 
                 console.log(device.device_name);
@@ -1937,6 +2157,7 @@ export default function LLLive() {
               }
               // count = ((count + 1) % ((grid + 1) * (grid + 1)))
             }
+            break;
           }
         }
 
@@ -1984,8 +2205,15 @@ export default function LLLive() {
     //     setToUse.add(sessionStorage.getItem('hls-' + i))
     //   }
     // }
-    let rotating = [...rotateList.current];
-    if (rotateList.current.length == 0) rotating = [...cameraList.current];
+    const allowed = new Set(cameraAccessList || []);
+    let rotating = (rotateList.current || []).filter((cam) => allowed.has(cam));
+    if (rotating.length === 0) {
+      rotating = (cameraList.current || []).filter((cam) => allowed.has(cam));
+    }
+    if (rotating.length === 0) {
+      console.warn("No allowed cameras available for rotation");
+      return;
+    }
     let count = 0;
     let stop = i; // If i loops back to value of stop then break the loop
     const length = rotating.length;
@@ -2108,12 +2336,20 @@ export default function LLLive() {
   async function playGroup(group) {
     let maxElement = 0;
     let count = videoCount;
-    let arr;
-    if (group.all_cameras) arr = group.all_cameras;
-    else arr = group.camera_groups;
+    const arr = group.all_cameras || group.camera_groups || [];
+    const accessibleDevices = arr.filter((device) => {
+      const name = device?.device_name;
+      return name && cameraAccessList.includes(name);
+    });
+
+    if (accessibleDevices.length === 0) {
+      toast.warn("No accessible cameras in this group. Request access to view.");
+      return;
+    }
+
     let temprotateList = [];
 
-    for (let device of arr) {
+    for (let device of accessibleDevices) {
       temprotateList.push(device.device_name);
       console.log("start-" + count);
       // console.log(device.device_name)
@@ -2248,205 +2484,42 @@ export default function LLLive() {
   let mouse = "";
 
   function ptzUp() {
-    // mouse = "click"
-    // let data = {
-    //     'date':Date.now()
-    // }
-    // console.log(subtract - Date.now())
-    // console.log("surrentcam: "+currentCam.current)
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "up/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("up");
   }
   function ptzUpLeft() {
-    // mouse = "click"
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "ul/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("ul");
   }
   function ptzUpRight() {
     mouse = "click";
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "ur/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("ur");
   }
   function ptzLeft() {
-    // mouse = "click"
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "lt/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("lt");
   }
   function ptzRight() {
-    // mouse = "click"
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "rt/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("rt");
   }
   function ptzDownLeft() {
-    // mouse = "click"
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "dl/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("dl");
   }
   function ptzDownRight() {
-    // mouse = "click"
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "dr/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("dr");
   }
   function ptzDown() {
-    // mouse = "click"
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "dn/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("dn");
   }
 
   function ptzZoomIn() {
-    // mouse = "click"
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "zi/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("zi");
   }
   function ptzZoomOut() {
-    // mouse = "click"
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "zo/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-          logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("zo");
   }
 
   let downTime;
   let mousedown = false;
   function continuePtzUpLeft() {
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2456,22 +2529,7 @@ export default function LLLive() {
         //send axios request to ptz move
       }
       else {
-        //send axios request to contninue move
-        if (ptzCamerasList.current[currentCam.current])
-          axios
-            .get(
-              api_node +
-              "contUl/" +
-              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][1] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][2]
-            )
-            .then((res) => {
-              console.log(res);
-            })
-            .catch((e) => console.log(e));
+        sendPtzCommand("contUl", { logLabel: false });
       }
       console.log("waiting")
     }, 250);
@@ -2479,6 +2537,7 @@ export default function LLLive() {
 
 
   function continuePtzUp() {
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2487,21 +2546,7 @@ export default function LLLive() {
         ptzUp();
       }
       else {
-        if (ptzCamerasList.current[currentCam.current])
-          axios
-            .get(
-              api_node +
-              "contUp/" +
-              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][1] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][2]
-            )
-            .then((res) => {
-              console.log(res);
-            })
-            .catch((e) => console.log(e));
+        sendPtzCommand("contUp", { logLabel: false });
       }
     }, 250);
 
@@ -2511,6 +2556,7 @@ export default function LLLive() {
   }
 
   function continuePtzUpRight() {
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2520,26 +2566,13 @@ export default function LLLive() {
         ptzUpRight();
       }
       else {
-        if (ptzCamerasList.current[currentCam.current])
-          axios
-            .get(
-              api_node +
-              "contUr/" +
-              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][1] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][2]
-            )
-            .then((res) => {
-              console.log(res);
-            })
-            .catch((e) => console.log(e));
+        sendPtzCommand("contUr", { logLabel: false });
       }
     }, 250);
 
   }
   function continuePtzLeft() {
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2549,27 +2582,13 @@ export default function LLLive() {
         ptzLeft();
       }
       else {
-
-        if (ptzCamerasList.current[currentCam.current])
-          axios
-            .get(
-              api_node +
-              "contLt/" +
-              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][1] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][2]
-            )
-            .then((res) => {
-              console.log(res);
-            })
-            .catch((e) => console.log(e));
+        sendPtzCommand("contLt", { logLabel: false });
       }
     }, 250);
 
   }
   function continuePtzRight() {
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2579,26 +2598,13 @@ export default function LLLive() {
         ptzRight();
       }
       else {
-        if (ptzCamerasList.current[currentCam.current])
-          axios
-            .get(
-              api_node +
-              "contRt/" +
-              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][1] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][2]
-            )
-            .then((res) => {
-              console.log(res);
-            })
-            .catch((e) => console.log(e));
+        sendPtzCommand("contRt", { logLabel: false });
       }
     }, 250);
 
   }
   function continuePtzDownLeft() {
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2608,27 +2614,13 @@ export default function LLLive() {
         ptzDownLeft();
       }
       else {
-
-        if (ptzCamerasList.current[currentCam.current])
-          axios
-            .get(
-              api_node +
-              "contDl/" +
-              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][1] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][2]
-            )
-            .then((res) => {
-              console.log(res);
-            })
-            .catch((e) => console.log(e));
+        sendPtzCommand("contDl", { logLabel: false });
       }
     }, 250);
 
   }
   function continuePtzDownRight() {
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2638,27 +2630,13 @@ export default function LLLive() {
         ptzDownRight();
       }
       else {
-
-        if (ptzCamerasList.current[currentCam.current])
-          axios
-            .get(
-              api_node +
-              "contDr/" +
-              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][1] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][2]
-            )
-            .then((res) => {
-              console.log(res);
-            })
-            .catch((e) => console.log(e));
+        sendPtzCommand("contDr", { logLabel: false });
       }
     }, 250);
 
   }
   function continuePtzDown() {
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2668,28 +2646,14 @@ export default function LLLive() {
         ptzDown();
       }
       else {
-
-        if (ptzCamerasList.current[currentCam.current])
-          axios
-            .get(
-              api_node +
-              "contDn/" +
-              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][1] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][2]
-            )
-            .then((res) => {
-              console.log(res);
-            })
-            .catch((e) => console.log(e));
+        sendPtzCommand("contDn", { logLabel: false });
       }
     }, 250);
 
   }
 
   function continuePtzZoomIn() {
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2698,28 +2662,14 @@ export default function LLLive() {
         ptzZoomIn();
       }
       else {
-        if (ptzCamerasList.current[currentCam.current])
-          axios
-            .get(
-              api_node +
-              "contZi/" +
-              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][1] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][2]
-            )
-            .then((res) => {
-              console.log(res);
-            })
-            .catch((e) => console.log(e));
-
+        sendPtzCommand("contZi", { logLabel: false });
       }
     }, 250);
 
   }
 
   function continuePtzZoomOut() {
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2728,190 +2678,65 @@ export default function LLLive() {
         ptzZoomOut();
       }
       else {
-        if (ptzCamerasList.current[currentCam.current])
-          axios
-            .get(
-              api_node +
-              "contZo/" +
-              ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][1] +
-              "/" +
-              ptzCamerasList.current[currentCam.current][2]
-            )
-            .then((res) => {
-              console.log(res);
-            })
-            .catch((e) => console.log(e));
-
+        sendPtzCommand("contZo", { logLabel: false });
       }
     }, 250);
 
   }
   function increaseFocus() {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "If/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("If", { logLabel: false });
   }
   function decreaseFocus() {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "Df/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("Df", { logLabel: false });
   }
   function increaseIris() {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "Ii/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("Ii", { logLabel: false });
   }
   function decreaseIris() {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "Di/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("Di", { logLabel: false });
   }
   function setHomePosition() {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "Sh/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("Sh", { logLabel: false });
   }
   function gotoHomePosition() {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "Gh/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand("Gh", { logLabel: false });
   }
   function ptzStop() {
+    const camName = currentCam.current;
+    if (blockPtzIfLocked(camName)) {
+      mousedown = false;
+      return;
+    }
     const upTime = Date.now();
     if (upTime - downTime > 250) {
-      if (ptzCamerasList.current[currentCam.current])
-        axios
-          .get(
-            api_node +
-            "stop/" +
-            ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-            "/" +
-            ptzCamerasList.current[currentCam.current][1] +
-            "/" +
-            ptzCamerasList.current[currentCam.current][2]
-          )
-          .then((res) => {
-            console.log(res);
-            logActivity("PTZ command sent to camera " + ptzCamerasList.current[currentCam.current][0]);
-          })
-          .catch((e) => console.log(e));
+      sendPtzCommand("stop");
     }
     else {
       mousedown = false;
     }
   }
   function handleGoToPreset() {
-    console.log("selected Preset is " + JSON.stringify(selectedPreset))
-    if (ptzCamerasList.current[currentCam.current]) {
-      axios
-        .get(
-          api_node +
-          "goToPreset/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          selectedPreset
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
-    }
+    if (!selectedPreset) return;
+    sendPtzCommand(
+      (camCfg) => `${api_node}goToPreset/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${selectedPreset}`,
+      { logLabel: false }
+    );
   }
 
 
   function videoSource() {
-    if (ptzCamerasList.current[currentCam.current])
+    const camName = currentCam.current;
+    const camCfg = ptzCamerasList.current[camName];
+    if (!camCfg) return;
+    if (blockPtzIfLocked(camName)) return;
+
+    const url = `${api_node}vidSource/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}`;
+
+    withPtzAccess(camName, () => {
       axios
-        .get(
-          api_node +
-          "vidSource/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2]
-        )
+        .get(url)
         .then((res) => {
-          console.log(JSON.stringify(res.data));
-          var data = res.data;
+          const data = res.data || {};
           setBrightness(data.brt * 100);
           setContrast(data.con * 100);
           setSaturation(data.sat * 100);
@@ -2931,270 +2756,129 @@ export default function LLLive() {
             return data.resolutions ? data.resolutions : []
           })
           setMaxFrame(frame => {
-            // console.log("MIN IS " + data.frameRateRange ? Math.min(...data.frameRateRange.split(" ")) : [])
             return data.frameRateRange ? Math.max(...data.frameRateRange.split(" ")) : 0;
           })
           setMinFrame(frame => {
-            // console.log("MAX IS " + data.frameRateRange ? Math.max(...data.frameRateRange.split(" ")) : [])
             return data.frameRateRange ? Math.min(...data.frameRateRange.split(" ")) : 0;
           })
-          console.log(JSON.stringify(data.presets))
         })
         .catch((e) => console.log(e));
 
-    axios.get(api_node + 'getSpeeds/').then(res => {
-
-      var data = res.data;
-
-      console.log(JSON.stringify(data))
-      setZoomSpeed((data.zoomSpeed));
-      setPanSpeed((data.panSpeed));
-      setTiltSpeed((data.tiltSpeed));
-    }).catch(e => {
-      console.log(e)
-    })
+      axios.get(api_node + 'getSpeeds/').then(res => {
+        const data = res.data || {};
+        setZoomSpeed((data.zoomSpeed));
+        setPanSpeed((data.panSpeed));
+        setTiltSpeed((data.tiltSpeed));
+      }).catch(e => {
+        console.log(e)
+      })
+    });
   }
 
   function changePanSpeed(value) {
-    if (ptzCamerasList.current[currentCam.current])
+    const camName = currentCam.current;
+    withPtzAccess(camName, () => {
       axios
-        .get(
-          api_node +
-          "panSpeed/" +
-          value
-        )
+        .get(api_node + "panSpeed/" + value)
         .then((res) => {
           console.log(res);
         })
         .catch((e) => console.log(e));
+    });
   }
 
   function changeTiltSpeed(value) {
-    if (ptzCamerasList.current[currentCam.current])
+    const camName = currentCam.current;
+    withPtzAccess(camName, () => {
       axios
-        .get(
-          api_node +
-          "tiltSpeed/" +
-          value
-        )
+        .get(api_node + "tiltSpeed/" + value)
         .then((res) => {
           console.log(res);
         })
         .catch((e) => console.log(e));
+    });
   }
 
   function changeZoomSpeed(value) {
-    if (ptzCamerasList.current[currentCam.current])
+    const camName = currentCam.current;
+    withPtzAccess(camName, () => {
       axios
-        .get(
-          api_node +
-          "zoomSpeed/" +
-          value
-        )
+        .get(api_node + "zoomSpeed/" + value)
         .then((res) => {
           console.log(res);
         })
         .catch((e) => console.log(e));
+    });
   }
 
   function changeBrightness(value) {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "setBrt/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}setBrt/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
   function changeContrast(value) {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "setCon/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}setCon/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
   function changeSaturation(value) {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "setSat/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}setSat/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
   function changeSharpness(value) {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "setShp/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}setShp/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
   function changeBacklight(value) {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "setBackLight/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}setBackLight/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
   function changeExposure(value) {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "setExposure/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}setExposure/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
   function changeFocus(value) {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "setFocus/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}setFocus/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
   function changeIRFilter(value) {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "setIRFilter/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}setIRFilter/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
   function changeDynamicRange(value) {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "setDynamicRange/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}setDynamicRange/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
   function changeWhitBalance(value) {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "setWhiteBalance/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}setWhiteBalance/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
   const [previousGrid, setPreviousGrid] = useState([]);
@@ -3385,26 +3069,19 @@ export default function LLLive() {
     const relativeX = ((clickX - centerX) * 2) / rect.width;
     const relativeY = ((centerY - clickY) * 2) / rect.height; // Invert Y-axis to match typical Cartesian system
     console.log("coordinates are " + relativeX + " and " + relativeY)
-
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "clickToMove/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          relativeX +
-          "/" +
-          relativeY
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    const camName = currentCam.current;
+    const camCfg = ptzCamerasList.current[camName];
+    if (camCfg && !blockPtzIfLocked(camName)) {
+      const url = `${api_node}clickToMove/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${relativeX}/${relativeY}`;
+      withPtzAccess(camName, () => {
+        axios
+          .get(url)
+          .then((res) => {
+            console.log(res);
+          })
+          .catch((e) => console.log(e));
+      });
+    }
     clickTimeout.current = setTimeout(() => {
       console.log("timeout ended");
       clearTimeout(clickTimeout.current);
@@ -3465,28 +3142,31 @@ export default function LLLive() {
     // Transform to have (0,0) at the center
     const relativeX = ((clickX - centerX) * 2) / rect.width;
     const relativeY = ((centerY - clickY) * 2) / rect.height;
-
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "scrollZoom/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          relativeX +
-          "/" +
-          relativeY +
-          "/" +
-          deltaY
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    const camName = currentCam.current;
+    const camCfg = ptzCamerasList.current[camName];
+    if (camCfg && !blockPtzIfLocked(camName))
+      withPtzAccess(camName, () => {
+        axios
+          .get(
+            api_node +
+            "scrollZoom/" +
+            camCfg[0].split(":")[0] +
+            "/" +
+            camCfg[1] +
+            "/" +
+            camCfg[2] +
+            "/" +
+            relativeX +
+            "/" +
+            relativeY +
+            "/" +
+            deltaY
+          )
+          .then((res) => {
+            console.log(res);
+          })
+          .catch((e) => console.log(e));
+      });
     scrollTimeout.current = setTimeout(() => {
       clearTimeout(scrollTimeout.current);
       scrollTimeout.current = null;
@@ -3498,66 +3178,28 @@ export default function LLLive() {
 
   function changeRes(value) {
     console.log('RESOLUTION ' + value)
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "changeRes/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}changeRes/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
   function changeFrame(value) {
-    if (ptzCamerasList.current[currentCam.current])
-      axios
-        .get(
-          api_node +
-          "changeFrame/" +
-          ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][1] +
-          "/" +
-          ptzCamerasList.current[currentCam.current][2] +
-          "/" +
-          value
-        )
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
+    sendPtzCommand(
+      (camCfg) => `${api_node}changeFrame/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
+      { logLabel: false }
+    );
   }
 
 
 
   function handleSetNewPreset() {
-    document.getElementById('')
-    axios
-      .get(
-        api_node +
-        "setPreset/" +
-        ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-        "/" +
-        ptzCamerasList.current[currentCam.current][1] +
-        "/" +
-        ptzCamerasList.current[currentCam.current][2] +
-        "/" +
-        newPreset
-      )
-      .then((res) => {
-        console.log(res);
-        videoSource()
-      })
-      .catch((e) => console.log(e));
+    if (!newPreset) return;
+    sendPtzCommand(
+      (camCfg) => `${api_node}setPreset/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${newPreset}`,
+      { logLabel: false }
+    );
+    videoSource();
   }
 
   function startTour() {
@@ -3569,24 +3211,31 @@ export default function LLLive() {
     console.log('Sending request to start preset cycle...');
 
 
-    axios.post(api_node +
-      "cyclePresets/start/" +
-      ptzCamerasList.current[currentCam.current][0].split(":")[0] +
-      "/" +
-      ptzCamerasList.current[currentCam.current][1] +
-      "/" +
-      ptzCamerasList.current[currentCam.current][2] +
-      "/", payload)
-      .then(response => {
-        console.log('Server Response:', response.data);
-      })
-      .catch(error => {
-        if (error.response) {
-          console.error('Error starting cycle:', error.response.data);
-        } else {
-          console.error('Error:', error.message);
-        }
-      });
+    const camName = currentCam.current;
+    const camCfg = ptzCamerasList.current[camName];
+    if (!camCfg) return;
+    if (blockPtzIfLocked(camName)) return;
+
+    withPtzAccess(camName, () => {
+      axios.post(api_node +
+        "cyclePresets/start/" +
+        camCfg[0].split(":")[0] +
+        "/" +
+        camCfg[1] +
+        "/" +
+        camCfg[2] +
+        "/", payload)
+        .then(response => {
+          console.log('Server Response:', response.data);
+        })
+        .catch(error => {
+          if (error.response) {
+            console.error('Error starting cycle:', error.response.data);
+          } else {
+            console.error('Error:', error.message);
+          }
+        });
+    });
   }
 
   // function recordClip(){
@@ -3599,13 +3248,6 @@ export default function LLLive() {
   return (
     <>
       <Navbar />
-      {/* <PermissionRequestModal
-        open={permModalOpen}
-        onClose={() => setPermModalOpen(false)}
-        moduleName={permModuleRef.current || 'camera'}
-        activityName={permActivityRef.current || 'view'}
-        onResult={handlePermResult}
-      /> */}
       <AlarmModal
         show={showAlarmModal}
         onClose={() => setShowAlarmModal(false)}
@@ -4299,6 +3941,27 @@ export default function LLLive() {
             {groups.map((group, index) => (
               <li key={group.group_name || group.all_cameras_group || index}>
                 <div className="flex items-center p-2 rounded-lg text-white hover:bg-gray-700 cursor-pointer">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const cams = (group.camera_groups || group.all_cameras || []).map(d => d.device_name).filter(Boolean);
+                      if (!cams.length) {
+                        toast.warn("No cameras in this group to request");
+                        return;
+                      }
+                      setPermModalData({
+                        mode: 'group',
+                        groupName: group.group_name || group.all_cameras_group,
+                        cameras: cams,
+                        activityName: 'view'
+                      });
+                      setPermModalOpen(true);
+                    }}
+                    className="mr-8 text-xs text-white hover:text-yellow-300"
+                    title="Request permission for this group"
+                  >
+                    <FaShieldAlt />
+                  </button>
                   <span
                     draggable="true"
                     onDragStart={(e) => {
@@ -4332,8 +3995,8 @@ export default function LLLive() {
                               dragStartHandle(e);
                             }}
                             className={`flex items-center p-2 rounded-lg text-sm cursor-pointer transition-all ${hasAccess
-                                ? 'text-white hover:bg-gray-600 bg-gray-700/50 border-l-2 border-green-500'
-                                : 'text-gray-400 hover:bg-gray-700/50 opacity-60 border-l-2 border-gray-500'
+                              ? 'text-white hover:bg-gray-600 bg-gray-700/50 border-l-2 border-green-500'
+                              : 'text-gray-400 hover:bg-gray-700/50 opacity-60 border-l-2 border-gray-500'
                               }`}
                             onClick={(event) => {
                               if (hasAccess) {
@@ -5112,10 +4775,15 @@ export default function LLLive() {
             </div>
             <PermissionRequestModal
               open={permModalOpen}
-              onClose={() => setPermModalOpen(false)}
-              moduleName={permModuleRef.current}
-              activityName={permActivityRef.current}
-              cameraName={permCameraRef.current}
+              onClose={closePermModal}
+              moduleName="camera"
+              activityName={permModalData?.activityName || permActivityRef.current}
+              cameraName={permModalData?.cameraName ?? permCameraRef.current}
+              groupName={permModalData?.groupName}
+              cameras={permModalData?.cameras || []}
+              onGroupRequest={({ groupName, cameras, activityName, durationMinutes }) =>
+                requestGroupPermission({ groupName, cameras, activityName, durationMinutes })
+              }
               onResult={handlePermResult}
             />
             <VideoRotateModal

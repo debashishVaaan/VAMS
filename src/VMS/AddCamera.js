@@ -15,6 +15,7 @@ export default function AddCamera() {
   const apiUrl = localStorage.getItem("api");
   // const apiUrl = "http://192.168.0.165:8000/";
   const nodeApi = localStorage.getItem("ws");
+  const apiNode = localStorage.getItem("api_node");
   const url = apiUrl + "equipments/";
 
   const [cameraName, setCamera] = useState("");
@@ -31,48 +32,6 @@ export default function AddCamera() {
   const [loading, setLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
-
-  // const formateActivityDate = (date) => {
-  //   const year = date.getFullYear();
-  //   const month = String(date.getMonth() + 1).padStart(2, "0"); // Add leading 0
-  //   const day = String(date.getDate()).padStart(2, "0");
-  //   const hours = String(date.getHours()).padStart(2, "0");
-  //   const minutes = String(date.getMinutes()).padStart(2, "0");
-  //   const seconds = String(date.getSeconds()).padStart(2, "0");
-
-  //   return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}`;
-  // };
-
-  // const now = new Date();
-  // const formattedTime = formateActivityDate(now);
-
-  // const logActivity = async (activity_action) => {
-  //   const loggedInUser = localStorage.getItem("username"); // Assuming 'username' is stored in localStorage
-  //   const activity = {
-  //     loggedInUser: loggedInUser,
-  //     activity_action,
-  //     timestamp: formattedTime,
-  //   };
-
-  //   try {
-  //     console.log(apiUrl + "api/log-activity/");
-  //     const response = await fetch(apiUrl + "api/log-activity/", {
-  //       method: "POST",
-  //       headers: { "Content-Type": "application/json" },
-  //       body: JSON.stringify(activity),
-  //     });
-  //     console.log(activity);
-
-  //     if (!response.ok) {
-  //       const errorDetails = await response.json();
-  //       console.error("Failed to log activity:", errorDetails);
-  //     } else {
-  //       console.log("Activity logged successfully:", activity);
-  //     }
-  //   } catch (error) {
-  //     console.error("Error logging activity:", error);
-  //   }
-  // };
 
   const togglePasswordVisibility = () => {
     setPasswordVisible(!passwordVisible);
@@ -93,6 +52,13 @@ export default function AddCamera() {
       storage_days: storage_days,
       group_name: group_name,
       device_id: device_id,
+      mon_rec: "True",
+      tues_rec: "True",
+      wed_rec: "True",
+      thurs_rec: "True",
+      fri_rec: "True",
+      sat_rec: "True",
+      sun_rec: "True"
     };
 
     if (cameraName.includes(" ")) {
@@ -123,6 +89,15 @@ export default function AddCamera() {
               .catch((err) => {
                 console.log(err);
               });
+
+            if (apiNode) {
+              axios.post(apiNode + "admin_camera_access", {
+                camera: cam.device_name,
+                targetRole: "admin",
+              }).catch((err) => {
+                console.warn("Failed to notify admin_camera_access", err);
+              });
+            }
           })
           logActivity(`Camera added with IP address: (${data.ip_address})`);
           // console.log("detail", activityData);

@@ -14,6 +14,7 @@ import { useEffect } from "react";
 
 function Usersedit() {
   const apiUrl = localStorage.getItem("api");
+  const api = localStorage.getItem("api_node");
   const url = apiUrl + "users/";
   const role = localStorage.getItem("role");
   // const url = "http://192.168.0.165:8000/equipments";
@@ -104,7 +105,7 @@ function Usersedit() {
       username: username,
       fullname: name,
       role_name: rolename,
-      camera_access: role === "admin" ? testData.camera_access : selectedCameras.join(","),
+      camera_access: rolename === "admin" ? testData.camera_access : selectedCameras.join(","),
       // camera_access: selectedCameras.filter((c) => !testData.camera_access.includes(c)).join(","), //camera not in testData.camera_access
     };
     console.log("before", data);
@@ -149,6 +150,30 @@ function Usersedit() {
           }
           navigate("/Users");
         }
+        if (changes.camera_access) {
+          try {
+            const camsRaw = data.camera_access || "";
+            // normalize to array
+            const camsArray = Array.isArray(camsRaw)
+              ? camsRaw
+              : typeof camsRaw === "string" && camsRaw.trim().length > 0
+                ? camsRaw.split(",").map((c) => c.trim()).filter((c) => c.length > 0)
+                : [];
+
+            axios.post(api + "user_camera_access", {
+              username: username,
+              cameras: camsArray
+            }).then(() => {
+              toast.success("User camera access update broadcasted");
+            }).catch((err) => {
+              console.warn("user_camera_access API failed", err);
+              toast.error("Failed to broadcast camera access update");
+            });
+          } catch (err) {
+            console.error("Failed preparing user_camera_access payload", err);
+          }
+        }
+
       })
       .catch((err) => {
         console.log(err);
