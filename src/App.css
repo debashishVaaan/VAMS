@@ -954,7 +954,7 @@ padding-top: 5px; */
   top: 0;
   bottom: 0;
   width: 100%;
-  border: 2px solid rgb(134 118 185);
+  /* border: 2px solid rgb(134 118 185); */
   /* border-top-color: white; */
   /* border-radius: 1 %; */
 }

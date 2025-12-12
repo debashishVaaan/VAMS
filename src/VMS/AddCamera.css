@@ -1,3 +1,15 @@
+/* Styles for the modern Recording Schedule cards */
+.day-card {
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.day-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+}
+.segmented-control button {
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
 /* @media (max-width:376px){
     .addCameraWrap{
         max-height: 85vh !important;

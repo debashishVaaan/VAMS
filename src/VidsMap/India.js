@@ -1,27 +1,23 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import mapboxgl from "mapbox-gl";
 import axios from "axios";
-// import { useNavigate } from "react-router-dom";
 import "mapbox-gl/dist/mapbox-gl.css";
 import "./India.css";
 import Mpegts from "mpegts.js";
-// import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-// import { faArrowLeft } from "@fortawesome/free-solid-svg-icons";
 
 function India() {
   const apiUrl = localStorage.getItem("api");
   const wsUrl = localStorage.getItem("ws");
-  const hlsArr = useRef([]);
-  const [clsname, setClsname] = useState(
-    "fa fa-ell mapboxgl-ctrl mapboxgl-ctrl-group-button"
-  );
-  const [bell, setBell] = useState(false);
+  const mapRef = useRef(null);
+  const markersRef = useRef(new Map()); // deviceId -> { marker, element, video, hls, expanded }
+  const geojsonRef = useRef([]);
+  const expandedCameraRef = useRef(null);
+
   const [mapStyle, setMapStyle] = useState(
     "mapbox://styles/mapbox/streets-v12"
-  ); // Initial style
-  // const [liveStreamUrl, setLiveStreamUrl] = useState("");
-  // const [showLiveStream, setShowLiveStream] = useState(false);
-  // const navigate = useNavigate();
+  );
+
+  const MAX_SIMULTANEOUS_STREAMS = 10;
 
   const config = {
     isLive: true,
@@ -38,18 +34,15 @@ function India() {
     autoCleanupMinBackwardDuration: 2,
   };
 
-  function handleBell() {
-    setBell(!bell);
-    setClsname(() =>
-      bell
-        ? "fa fa-bell mapboxgl-ctrl mapboxgl-ctrl-group-button"
-        : "fa fa-bell-slash mapboxgl-ctrl mapboxgl-ctrl-group-button"
-    );
-  }
+  const calculateDistance = useCallback((lat1, lng1, lat2, lng2) => {
+    const dx = lat2 - lat1;
+    const dy = lng2 - lng1;
+    return Math.sqrt(dx * dx + dy * dy);
+  }, []);
 
-  async function createHLS(url, vid, i) {
+  const createHLS = useCallback((url, videoElement, deviceId) => {
     try {
-      var player = Mpegts.createPlayer(
+      const player = Mpegts.createPlayer(
         {
           type: "mpegts",
           isLive: true,
@@ -58,60 +51,183 @@ function India() {
         },
         config
       );
-      player.attachMediaElement(vid);
+      player.attachMediaElement(videoElement);
       player.on("error", (err) => {
-        console.log(err);
+        console.log(`Stream error for device ${deviceId}:`, err);
       });
       player.load();
-      hlsArr.current[i] = {
-        hls: player,
-        url: url,
-        video: vid,
-      };
+      return player;
     } catch (e) {
-      console.log(e);
+      console.log(`Failed to create HLS for device ${deviceId}:`, e);
+      return null;
     }
-  }
+  }, []);
 
-  class HelloWorldControl {
-    onAdd(map) {
-      this._map = map;
-      this._container = document.createElement("button");
-      this._container.addEventListener("click", () => {
-        handleBell();
-      });
-      this._container.className = clsname;
-      return this._container;
+  const destroyHLS = useCallback((deviceId) => {
+    const markerData = markersRef.current.get(deviceId);
+    if (markerData && markerData.hls) {
+      try {
+        markerData.hls.pause();
+        markerData.hls.unload();
+        markerData.hls.detachMediaElement();
+        markerData.hls.destroy();
+        markerData.hls = null;
+
+        const spinner = markerData.element.querySelector('.loading-spinner');
+        if (spinner) spinner.remove();
+      } catch (e) {
+        console.log(`Error destroying HLS for device ${deviceId}:`, e);
+      }
+    }
+  }, []);
+
+  const startStream = useCallback((feature) => {
+    const markerData = markersRef.current.get(feature.device_id);
+    if (!markerData || markerData.hls) return;
+
+    const url = wsUrl + "stream" + (parseInt(feature.device_id) % 5) + "/" + feature.device_name;
+
+    const spinner = document.createElement('div');
+    spinner.className = 'loading-spinner';
+    markerData.element.appendChild(spinner);
+
+    const player = createHLS(url, markerData.video, feature.device_id);
+    if (player) {
+      markerData.hls = player;
+
+      markerData.video.addEventListener('playing', () => {
+        const existingSpinner = markerData.element.querySelector('.loading-spinner');
+        if (existingSpinner) existingSpinner.remove();
+      }, { once: true });
+    }
+  }, [wsUrl, createHLS]);
+
+  const updateVisibleCameras = useCallback(() => {
+    const map = mapRef.current;
+    if (!map || geojsonRef.current.length === 0) return;
+
+    const bounds = map.getBounds();
+    const center = map.getCenter();
+
+    const camerasInViewport = geojsonRef.current
+      .filter(cam => bounds.contains([cam.longitude, cam.latitude]))
+      .map(cam => ({
+        ...cam,
+        distance: calculateDistance(center.lat, center.lng, cam.latitude, cam.longitude)
+      }))
+      .sort((a, b) => a.distance - b.distance);
+
+    const camerasToStream = camerasInViewport.slice(0, MAX_SIMULTANEOUS_STREAMS);
+    const cameraIdsToStream = new Set(camerasToStream.map(c => c.device_id));
+
+    markersRef.current.forEach((markerData, deviceId) => {
+      if (!cameraIdsToStream.has(deviceId) && markerData.hls) {
+        destroyHLS(deviceId);
+      }
+    });
+
+    camerasToStream.forEach(feature => {
+      startStream(feature);
+    });
+  }, [calculateDistance, destroyHLS, startStream]);
+
+  const toggleExpanded = useCallback((deviceId) => {
+    const markerData = markersRef.current.get(deviceId);
+    if (!markerData) return;
+
+    if (expandedCameraRef.current && expandedCameraRef.current !== deviceId) {
+      const prevMarkerData = markersRef.current.get(expandedCameraRef.current);
+      if (prevMarkerData && prevMarkerData.markerElement) {
+        prevMarkerData.markerElement.classList.remove('expanded');
+        prevMarkerData.markerElement.classList.add('thumbnail');
+        prevMarkerData.expanded = false;
+      }
     }
 
-    onRemove() {
-      this._container.parentNode.removeChild(this._container);
-      this._map = undefined;
-    }
-  }
+    const targetElement = markerData.markerElement || markerData.element;
 
-  // let markerList = [];
-  // let incidcount = 0;
-  // let size = 0;
-  // let counter = 1;
-  let geojson;
-  // let result1;
-  // let result2;
-  // let geo;
-  // let click = 0;
+    if (markerData.expanded) {
+      targetElement.classList.remove('expanded');
+      targetElement.classList.add('thumbnail');
+      markerData.expanded = false;
+      expandedCameraRef.current = null;
+    } else {
+      targetElement.classList.remove('thumbnail');
+      targetElement.classList.add('expanded');
+      markerData.expanded = true;
+      expandedCameraRef.current = deviceId;
+    }
+  }, []);
+
+  const createVideoMarker = useCallback((feature) => {
+    // Wrapper container - this is what Mapbox positions at the coordinate
+    const wrapper = document.createElement("div");
+    wrapper.className = "video-marker-wrapper";
+
+    // The actual video marker - positioned relative to wrapper center
+    const markerElement = document.createElement("div");
+    markerElement.className = "video-marker thumbnail";
+
+    const video = document.createElement("video");
+    video.autoplay = true;
+    video.muted = true;
+    video.controls = false;
+    video.playsInline = true;
+    markerElement.appendChild(video);
+
+    const overlay = document.createElement("div");
+    overlay.className = "marker-overlay";
+
+    const liveIndicator = document.createElement("div");
+    liveIndicator.className = "live-indicator";
+    overlay.appendChild(liveIndicator);
+
+    const label = document.createElement("span");
+    label.className = "marker-label";
+    label.textContent = feature.device_name;
+    overlay.appendChild(label);
+
+    markerElement.appendChild(overlay);
+
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "close-btn";
+    closeBtn.innerHTML = "×";
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleExpanded(feature.device_id);
+    });
+    markerElement.appendChild(closeBtn);
+
+    markerElement.addEventListener("click", (e) => {
+      if (e.target === closeBtn) return;
+      toggleExpanded(feature.device_id);
+    });
+
+    wrapper.appendChild(markerElement);
+
+    return { element: wrapper, video, markerElement };
+  }, [toggleExpanded]);
+
+  const debounce = (func, wait) => {
+    let timeout;
+    return (...args) => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => func(...args), wait);
+    };
+  };
 
   useEffect(() => {
     mapboxgl.accessToken =
       "pk.eyJ1IjoiaGltYW5zaHVnYXJnMTIzIiwiYSI6ImNsZjlrNDJuaDJncHQ0MnBqcXo4NGY4YmMifQ.T_6vLfl8EKQHLAvbugfiQg";
 
     const indiaBounds = [
-      [68.116667, 6.554607], // Southwest coordinates
-      [97.402561, 35.674545], // Northeast coordinates
+      [68.116667, 6.554607],
+      [97.402561, 35.674545],
     ];
 
     const map = new mapboxgl.Map({
       container: "map",
-      center: [78.9629, 20.5937],
+      center: [20.9629, 78.5937],
       zoom: 6,
       style: mapStyle,
       maxBounds: indiaBounds,
@@ -119,13 +235,14 @@ function India() {
       maxZoom: 18,
     });
 
+    mapRef.current = map;
+
     map.addControl(new mapboxgl.NavigationControl());
     map.addControl(
       new mapboxgl.FullscreenControl({
         container: document.querySelector("map"),
       })
     );
-    map.addControl(new HelloWorldControl());
     map.addControl(
       new mapboxgl.GeolocateControl({
         positionOptions: {
@@ -136,90 +253,43 @@ function India() {
       })
     );
 
+    const debouncedUpdate = debounce(() => {
+      updateVisibleCameras();
+    }, 300);
+
     axios
       .get(apiUrl + `vids/`)
       .then((res) => {
-        geojson = res.data;
+        const geojson = res.data;
+        geojsonRef.current = geojson;
 
         let totalLat = 0;
         let totalLng = 0;
         const count = geojson.length;
-        let i = 0;
+
         for (const feature of geojson) {
-          const el = document.createElement("div");
-          const video = document.createElement("video");
-          const h3 = document.createElement("h3");
-          h3.innerText = feature.device_name;
-          const p = document.createElement("p");
-          p.innerText = feature.ip_address;
-          const button = document.createElement("button");
-          button.innerText = "Play Live";
-          button.style.backgroundColor = "green";
-          button.style.color = "white";
-          button.style.borderRadius = "10px";
-          button.style.padding = "4px";
+          const { element, video, markerElement } = createVideoMarker(feature);
 
-          video.controls = false;
-          video.autoplay = true;
-          video.classList.toggle("hidden");
-          el.appendChild(video);
-          el.appendChild(h3);
-          el.appendChild(p);
-          el.appendChild(button);
-          el.style.backgroundSize = "100%";
-
-          button.addEventListener("click", () => {
-            if (hlsArr.current[i]) {
-              try {
-                hlsArr.current[i].hls.detachMediaElement();
-                hlsArr.current[i].hls.destroy();
-                hlsArr.current[i].video.classList.toggle("hidden");
-              } catch (e) {
-                console.log(e);
-              }
-            }
-            let videos = el.childNodes[0];
-            videos.classList.toggle("hidden");
-
-            let url = wsUrl + feature.device_name;
-            createHLS(url, videos, i);
-            el.style.width = "100%";
-            el.style.height = "100%";
-          });
-
-          const markerElement = document.createElement("div");
-          const icon = document.createElement("img");
-          icon.src = "/gps.png"; // Static image located in the public folder
-          icon.style.width = "45px"; // Set the desired width
-          icon.style.color = "red";
-          icon.style.height = "45px"; // Set the desired height
-          markerElement.appendChild(icon);
-
-          // Add the marker to the map with the static image icon
-          new mapboxgl.Marker({
-            element: markerElement, // Use the image element as the marker
+          const marker = new mapboxgl.Marker({
+            element: element,
+            anchor: 'center',
+            draggable: false
           })
             .setLngLat([feature.longitude, feature.latitude])
-            .setPopup(
-              new mapboxgl.Popup({ offset: 25, maxWidth: "none" })
-                .setDOMContent(el)
-                .on("close", () => {
-                  if (hlsArr.current[i]) {
-                    try {
-                      hlsArr.current[i].hls.detachMediaElement();
-                      hlsArr.current[i].hls.destroy();
-                      hlsArr.current[i].video.classList.toggle("hidden");
-                    } catch (e) {
-                      console.log(e);
-                    }
-                  }
-                })
-            )
             .addTo(map);
+
+          markersRef.current.set(feature.device_id, {
+            marker,
+            element,
+            markerElement,  // Store the inner marker element for class changes
+            video,
+            hls: null,
+            expanded: false,
+            feature
+          });
 
           totalLat += feature.latitude;
           totalLng += feature.longitude;
-          i++;
         }
 
         const meanLat = totalLat / count;
@@ -230,11 +300,39 @@ function India() {
           zoom: 9,
           essential: true,
         });
+
+        map.once('moveend', () => {
+          updateVisibleCameras();
+        });
       })
       .catch((err) => {
         console.log(err);
       });
-  }, [mapStyle]);
+
+    map.on('moveend', debouncedUpdate);
+    map.on('zoomend', debouncedUpdate);
+
+    return () => {
+      markersRef.current.forEach((markerData, deviceId) => {
+        if (markerData.hls) {
+          try {
+            markerData.hls.pause();
+            markerData.hls.unload();
+            markerData.hls.detachMediaElement();
+            markerData.hls.destroy();
+          } catch (e) {
+            console.log(e);
+          }
+        }
+        markerData.marker.remove();
+      });
+      markersRef.current.clear();
+
+      map.off('moveend', debouncedUpdate);
+      map.off('zoomend', debouncedUpdate);
+      map.remove();
+    };
+  }, [mapStyle, createVideoMarker, updateVisibleCameras]);
 
   return (
     <>

@@ -312,7 +312,7 @@ export default function LLLive() {
       const key = cameraName || "unknown";
       const lastShown = lastPtzToastRef.current[key] || 0;
       if (Date.now() - lastShown > 1500) {
-        const roleLabel = status.lockRole ? `a ${status.lockRole}` : "a higher role";
+        const roleLabel = status.lockRole ? `${status.lockRole}` : "a higher role";
         toast.warn(`PTZ locked by ${roleLabel}${seconds ? ` (${seconds}s)` : ""}`);
         lastPtzToastRef.current[key] = Date.now();
       }

@@ -98,6 +98,13 @@ function VidsEdit() {
       project: "VIDS",
       storage_days,
       device_id: deviceId,
+      mon_rec: "True",
+      tues_rec: "True",
+      wed_rec: "True",
+      thurs_rec: "True",
+      fri_rec: "14:35-16:10",
+      sat_rec: "True",
+      sun_rec: "True"
     };
 
 

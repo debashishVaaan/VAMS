@@ -7,7 +7,6 @@ import { AiOutlineVideoCameraAdd } from "react-icons/ai";
 import { Link } from "react-router-dom";
 import "./AddCamera.css";
 import { BiSolidHide, BiShow } from "react-icons/bi";
-import { format } from "date-fns";
 import { logActivity } from "../logActivity";
 
 
@@ -33,12 +32,70 @@ export default function AddCamera() {
   const [successMessage, setSuccessMessage] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
 
+  const [recordingSchedule, setRecordingSchedule] = useState({
+    mon: { mode: "True", from: "", to: "" },
+    tue: { mode: "True", from: "", to: "" },
+    wed: { mode: "True", from: "", to: "" },
+    thu: { mode: "True", from: "", to: "" },
+    fri: { mode: "True", from: "", to: "" },
+    sat: { mode: "True", from: "", to: "" },
+    sun: { mode: "True", from: "", to: "" },
+  });
+
   const togglePasswordVisibility = () => {
     setPasswordVisible(!passwordVisible);
   };
+
+  const scheduleDays = [
+    { key: "mon", label: "Monday", payloadKey: "mon_rec" },
+    { key: "tue", label: "Tuesday", payloadKey: "tues_rec" },
+    { key: "wed", label: "Wednesday", payloadKey: "wed_rec" },
+    { key: "thu", label: "Thursday", payloadKey: "thurs_rec" },
+    { key: "fri", label: "Friday", payloadKey: "fri_rec" },
+    { key: "sat", label: "Saturday", payloadKey: "sat_rec" },
+    { key: "sun", label: "Sunday", payloadKey: "sun_rec" },
+  ];
+
+  const getScheduleValue = (dayState) => {
+    if (!dayState) return "True";
+    if (dayState.mode === "True" || dayState.mode === "False") return dayState.mode;
+    const from = dayState.from;
+    const to = dayState.to;
+    if (!from || !to) return null;
+    if (from >= to) return "__INVALID_RANGE__";
+    return `${from}-${to}`;
+  };
+
+  const updateSchedule = (dayKey, patch) => {
+    setRecordingSchedule((prev) => ({
+      ...prev,
+      [dayKey]: {
+        ...prev[dayKey],
+        ...patch,
+      },
+    }));
+  };
+
   function sendCamera(e) {
     e.preventDefault();
     setLoading(true);
+
+    const schedulePayload = {};
+    for (const day of scheduleDays) {
+      const value = getScheduleValue(recordingSchedule[day.key]);
+      if (value === null) {
+        setLoading(false);
+        alert(`${day.label}: Please select From and To time.`);
+        return;
+      }
+      if (value === "__INVALID_RANGE__") {
+        setLoading(false);
+        alert(`${day.label}: From time must be before To time.`);
+        return;
+      }
+      schedulePayload[day.payloadKey] = value;
+    }
+
     const data = {
       // loggedInUser: loggedInUser,
       device_name: cameraName,
@@ -52,13 +109,7 @@ export default function AddCamera() {
       storage_days: storage_days,
       group_name: group_name,
       device_id: device_id,
-      mon_rec: "True",
-      tues_rec: "True",
-      wed_rec: "True",
-      thurs_rec: "True",
-      fri_rec: "True",
-      sat_rec: "True",
-      sun_rec: "True"
+      ...schedulePayload,
     };
 
     if (cameraName.includes(" ")) {
@@ -125,11 +176,11 @@ export default function AddCamera() {
           </h1>
         </div>
       </header>
-      <div className="min-h-screen flex flex-col">
-        <main className="addCameraWrap flex justify-center items-center bg-gray-100 p-5 2xl:py-10 overflow-y-auto">
+      <div className="h-full flex flex-col overflow-scroll pb-16 mb-16">
+        <main className="addCameraWrap flex justify-center items-start bg-gray-100 p-5 2xl:py-10 overflow-y-auto">
           <div className="addCamera flex flex-col bg-white rounded-lg shadow-lg w-full lg:w-4/5 2xl:w-11/12 sm:w-full py-5 2xl:py-10 px-10 2xl:px-20 ">
             <div className="flex items-center mb-3 md:mb-5 2xl:mb-10">
-              <h2 className="text-lg sm:text-lg md:text-lg lg:text-xl xl:text-2xl 2xl:text-6xl  font-bold text-gray-800">
+              <h2 className="text-lg sm:text-lg md:text-lg lg:text-xl xl:text-xl 2xl:text-4xl  font-bold text-gray-800">
                 Camera Information
               </h2>
             </div>
@@ -354,6 +405,79 @@ export default function AddCamera() {
                 >
                   <option value="VIDS">VIDS</option>
                 </select>
+              </div>
+
+              <div className="sm:col-span-3 md:col-span-2 lg:col-span-4">
+                <h3 className="text-sm md:!text-sm lg:text-base xl:text-base 2xl:text-4xl font-semibold text-gray-800 mb-1 2xl:mb-4">
+                  Recording Schedule
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 2xl:gap-8">
+                  {scheduleDays.map((day) => {
+                    const dayState = recordingSchedule[day.key];
+                    const isCustom = dayState?.mode === "Custom";
+                    const mode = dayState?.mode || "True";
+                    return (
+                      <div
+                        key={day.key}
+                        className="day-card p-3 bg-white rounded-lg border border-gray-100 shadow-sm"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <div className="text-sm font-medium text-gray-800">{day.label}</div>
+                            <div className="text-xs text-gray-500">Recording</div>
+                          </div>
+
+                          <div className="segmented-control inline-flex rounded-md bg-gray-100 p-1">
+                            <button
+                              type="button"
+                              onClick={() => updateSchedule(day.key, { mode: "True", from: "", to: "" })}
+                              className={`px-3 py-1 rounded-md text-xs font-medium ${mode === "True" ? 'bg-white text-green-700 shadow-sm' : 'text-gray-700'}`}
+                            >
+                              Always
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateSchedule(day.key, { mode: "False", from: "", to: "" })}
+                              className={`px-3 py-1 rounded-md text-xs font-medium ${mode === "False" ? 'bg-white text-gray-600 shadow-sm' : 'text-gray-700'}`}
+                            >
+                              Off
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateSchedule(day.key, { mode: "Custom" })}
+                              className={`px-3 py-1 rounded-md text-xs font-medium ${mode === "Custom" ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-700'}`}
+                            >
+                              Custom
+                            </button>
+                          </div>
+                        </div>
+
+                        {isCustom && (
+                          <div className="mt-3 grid grid-cols-2 gap-2 items-end">
+                            <div>
+                              <label className="block text-xs font-medium text-gray-600">From</label>
+                              <input
+                                type="time"
+                                value={dayState.from}
+                                onChange={(e) => updateSchedule(day.key, { from: e.target.value })}
+                                className="mt-1 block w-full rounded-md border border-gray-200 bg-gray-50 p-1 text-sm"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-medium text-gray-600">To</label>
+                              <input
+                                type="time"
+                                value={dayState.to}
+                                onChange={(e) => updateSchedule(day.key, { to: e.target.value })}
+                                className="mt-1 block w-full rounded-md border border-gray-200 bg-gray-50 p-1 text-sm"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </form>
             <div className="flex pt-5 gap-3">
