@@ -30,6 +30,66 @@ function VidsEdit() {
   // console.log(testData.device_id);
   const [passwordVisible, setPasswordVisible] = useState(false);
 
+  const parseScheduleValue = (value) => {
+    if (value === true || value === "true" || value === "True") {
+      return { mode: "True", from: "", to: "" };
+    }
+    if (value === false || value === "false" || value === "False") {
+      return { mode: "False", from: "", to: "" };
+    }
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      if (trimmed === "True" || trimmed === "False") {
+        return { mode: trimmed, from: "", to: "" };
+      }
+      const match = trimmed.match(/^(\d{2}:\d{2})-(\d{2}:\d{2})$/);
+      if (match) {
+        return { mode: "Custom", from: match[1], to: match[2] };
+      }
+    }
+    return { mode: "True", from: "", to: "" };
+  };
+
+  const scheduleDays = [
+    { key: "mon", label: "Monday", payloadKey: "mon_rec" },
+    { key: "tue", label: "Tuesday", payloadKey: "tues_rec" },
+    { key: "wed", label: "Wednesday", payloadKey: "wed_rec" },
+    { key: "thu", label: "Thursday", payloadKey: "thurs_rec" },
+    { key: "fri", label: "Friday", payloadKey: "fri_rec" },
+    { key: "sat", label: "Saturday", payloadKey: "sat_rec" },
+    { key: "sun", label: "Sunday", payloadKey: "sun_rec" },
+  ];
+
+  const [recordingSchedule, setRecordingSchedule] = useState({
+    mon: parseScheduleValue(testData.mon_rec),
+    tue: parseScheduleValue(testData.tues_rec),
+    wed: parseScheduleValue(testData.wed_rec),
+    thu: parseScheduleValue(testData.thurs_rec),
+    fri: parseScheduleValue(testData.fri_rec),
+    sat: parseScheduleValue(testData.sat_rec),
+    sun: parseScheduleValue(testData.sun_rec),
+  });
+
+  const getScheduleValue = (dayState) => {
+    if (!dayState) return "True";
+    if (dayState.mode === "True" || dayState.mode === "False") return dayState.mode;
+    const from = dayState.from;
+    const to = dayState.to;
+    if (!from || !to) return null;
+    if (from >= to) return "__INVALID_RANGE__";
+    return `${from}-${to}`;
+  };
+
+  const updateSchedule = (dayKey, patch) => {
+    setRecordingSchedule((prev) => ({
+      ...prev,
+      [dayKey]: {
+        ...prev[dayKey],
+        ...patch,
+      },
+    }));
+  };
+
   const togglePasswordVisibility = () => {
     setPasswordVisible(!passwordVisible);
   };
@@ -87,6 +147,20 @@ function VidsEdit() {
       return;
     }
 
+    const schedulePayload = {};
+    for (const day of scheduleDays) {
+      const value = getScheduleValue(recordingSchedule[day.key]);
+      if (value === null) {
+        toast.error(`${day.label}: Please select From and To time.`);
+        return;
+      }
+      if (value === "__INVALID_RANGE__") {
+        toast.error(`${day.label}: From time must be before To time.`);
+        return;
+      }
+      schedulePayload[day.payloadKey] = value;
+    }
+
     const data = {
       username,
       device_name,
@@ -98,13 +172,7 @@ function VidsEdit() {
       project: "VIDS",
       storage_days,
       device_id: deviceId,
-      mon_rec: "True",
-      tues_rec: "True",
-      wed_rec: "True",
-      thurs_rec: "True",
-      fri_rec: "14:35-16:10",
-      sat_rec: "True",
-      sun_rec: "True"
+      ...schedulePayload,
     };
 
 
@@ -286,6 +354,78 @@ function VidsEdit() {
               />
             </div>
           </div>
+
+          <div className="w-full pt-2">
+            <h3 className="text-sm font-semibold text-gray-800 mb-2">Recording Schedule</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {scheduleDays.map((day) => {
+                const dayState = recordingSchedule[day.key];
+                const isCustom = dayState?.mode === "Custom";
+                const mode = dayState?.mode || "True";
+                return (
+                  <div
+                    key={day.key}
+                    className="day-card p-3 bg-white rounded-lg border border-gray-100 shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <div className="text-sm font-medium text-gray-800">{day.label}</div>
+                        <div className="text-xs text-gray-500">Recording</div>
+                      </div>
+
+                      <div className="segmented-control inline-flex rounded-md bg-gray-100 p-1">
+                        <button
+                          type="button"
+                          onClick={() => updateSchedule(day.key, { mode: "True", from: "", to: "" })}
+                          className={`px-3 py-1 rounded-md text-xs font-medium ${mode === "True" ? "bg-white text-green-700 shadow-sm" : "text-gray-700"}`}
+                        >
+                          Always
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSchedule(day.key, { mode: "False", from: "", to: "" })}
+                          className={`px-3 py-1 rounded-md text-xs font-medium ${mode === "False" ? "bg-white text-gray-600 shadow-sm" : "text-gray-700"}`}
+                        >
+                          Off
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateSchedule(day.key, { mode: "Custom" })}
+                          className={`px-3 py-1 rounded-md text-xs font-medium ${mode === "Custom" ? "bg-white text-indigo-600 shadow-sm" : "text-gray-700"}`}
+                        >
+                          Custom
+                        </button>
+                      </div>
+                    </div>
+
+                    {isCustom && (
+                      <div className="mt-3 grid grid-cols-2 gap-2 items-end">
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600">From</label>
+                          <input
+                            type="time"
+                            value={dayState.from}
+                            onChange={(e) => updateSchedule(day.key, { from: e.target.value })}
+                            className="mt-1 block w-full rounded-md border border-gray-200 bg-gray-50 p-1 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600">To</label>
+                          <input
+                            type="time"
+                            value={dayState.to}
+                            onChange={(e) => updateSchedule(day.key, { to: e.target.value })}
+                            className="mt-1 block w-full rounded-md border border-gray-200 bg-gray-50 p-1 text-sm"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="w-full md:pr-2 pt-3 flex item-center gap-3">
             <button
               type="submit"

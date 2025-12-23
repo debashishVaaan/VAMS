@@ -38,6 +38,7 @@ import Messidata from "./messidata";
 import { PermissionProvider } from "./PermissionContext";
 import { ToastContainer } from "react-toastify";
 import RoadCondition from "./RCM/RoadCondition"
+import India2 from "./VidsMap/India2";
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 
@@ -66,6 +67,15 @@ root.render(
                 element={
                   <ProtectedRoute>
                     <India />
+                    <Footer />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/India2"
+                element={
+                  <ProtectedRoute>
+                    <India2 />
                     <Footer />
                   </ProtectedRoute>
                 }

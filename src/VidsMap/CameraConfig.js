@@ -4,11 +4,10 @@ import { BiSolidMessageSquareEdit, BiTime } from "react-icons/bi";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast, ToastContainer } from "react-toastify";
 
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
 // Fallback values if API fails
 const FALLBACK_RESOLUTIONS = ["1920x1080", "1280x720", "1024x576", "640x480"];
 const FALLBACK_FRAME_RATES = { min: 10, max: 25 };
+const FALLBACK_CODECS = ["H264", "H265", "MJPEG"];
 
 const CameraConfig = () => {
     const location = useLocation();
@@ -17,23 +16,101 @@ const CameraConfig = () => {
     const api = localStorage.getItem("api");
     const trying = useRef(false);
 
-    const [selectedResolution, setSelectedResolution] = useState("");
-    const [selectedFrame, setSelectedFrame] = useState("");
+    const [primaryResolution, setPrimaryResolution] = useState("");
+    const [primaryFrame, setPrimaryFrame] = useState("");
+    const [primaryCodec, setPrimaryCodec] = useState("");
+
+    const [secondaryResolution, setSecondaryResolution] = useState("");
+    const [secondaryFrame, setSecondaryFrame] = useState("");
+    const [secondaryCodec, setSecondaryCodec] = useState("");
     const [recordingEnabled, setRecordingEnabled] = useState(false);
-    const [selectedDays, setSelectedDays] = useState([]);
-    const [scheduleFrom, setScheduleFrom] = useState("09:00");
-    const [scheduleTo, setScheduleTo] = useState("18:00");
+
+    const parseScheduleValue = (value) => {
+        if (value === true || value === "true" || value === "True") {
+            return { mode: "True", from: "", to: "" };
+        }
+        if (value === false || value === "false" || value === "False") {
+            return { mode: "False", from: "", to: "" };
+        }
+        if (typeof value === "string") {
+            const trimmed = value.trim();
+            if (trimmed === "True" || trimmed === "False") {
+                return { mode: trimmed, from: "", to: "" };
+            }
+            const match = trimmed.match(/^(\d{2}:\d{2})-(\d{2}:\d{2})$/);
+            if (match) {
+                return { mode: "Custom", from: match[1], to: match[2] };
+            }
+        }
+        return { mode: "True", from: "", to: "" };
+    };
+
+    const scheduleDays = [
+        { key: "mon", label: "Monday", payloadKey: "mon_rec" },
+        { key: "tue", label: "Tuesday", payloadKey: "tues_rec" },
+        { key: "wed", label: "Wednesday", payloadKey: "wed_rec" },
+        { key: "thu", label: "Thursday", payloadKey: "thurs_rec" },
+        { key: "fri", label: "Friday", payloadKey: "fri_rec" },
+        { key: "sat", label: "Saturday", payloadKey: "sat_rec" },
+        { key: "sun", label: "Sunday", payloadKey: "sun_rec" },
+    ];
+
+    const [recordingSchedule, setRecordingSchedule] = useState(() => ({
+        mon: parseScheduleValue(data?.mon_rec),
+        tue: parseScheduleValue(data?.tues_rec),
+        wed: parseScheduleValue(data?.wed_rec),
+        thu: parseScheduleValue(data?.thurs_rec),
+        fri: parseScheduleValue(data?.fri_rec),
+        sat: parseScheduleValue(data?.sat_rec),
+        sun: parseScheduleValue(data?.sun_rec),
+    }));
+
+    useEffect(() => {
+        if (!data) return;
+        setRecordingSchedule({
+            mon: parseScheduleValue(data.mon_rec),
+            tue: parseScheduleValue(data.tues_rec),
+            wed: parseScheduleValue(data.wed_rec),
+            thu: parseScheduleValue(data.thurs_rec),
+            fri: parseScheduleValue(data.fri_rec),
+            sat: parseScheduleValue(data.sat_rec),
+            sun: parseScheduleValue(data.sun_rec),
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [data]);
+
+    const getScheduleValue = (dayState) => {
+        if (!dayState) return "True";
+        if (dayState.mode === "True" || dayState.mode === "False") return dayState.mode;
+        const from = dayState.from;
+        const to = dayState.to;
+        if (!from || !to) return null;
+        if (from >= to) return "__INVALID_RANGE__";
+        return `${from}-${to}`;
+    };
+
+    const updateSchedule = (dayKey, patch) => {
+        setRecordingSchedule((prev) => ({
+            ...prev,
+            [dayKey]: {
+                ...prev[dayKey],
+                ...patch,
+            },
+        }));
+    };
 
     // Dynamic resolution and frame rate options
     const [resolutions, setResolutions] = useState(FALLBACK_RESOLUTIONS);
+    const [resolutions2, setResolutions2] = useState(FALLBACK_RESOLUTIONS);
+
     const [minFrame, setMinFrame] = useState(FALLBACK_FRAME_RATES.min);
     const [maxFrame, setMaxFrame] = useState(FALLBACK_FRAME_RATES.max);
+    const [codecs, setCodecs] = useState(FALLBACK_CODECS);
     const [loadingSource, setLoadingSource] = useState(true);
 
     const isDark = false;
 
     useEffect(() => {
-        let cancelled = false;
         const callRecordingCommand = async () => {
             if (!data) {
                 toast.warn("No camera data available");
@@ -59,12 +136,24 @@ const CameraConfig = () => {
             }
         };
         callRecordingCommand();
-
-        return () => {
-            cancelled = true;
-        };
-
     }, [data, api]);
+
+    const encodePath = (value) => String(value ?? "");
+
+    const getNodeBase = () => {
+        const api_node = localStorage.getItem("api_node");
+        if (!api_node) return null;
+        return api_node.endsWith("/") ? api_node : `${api_node}/`;
+    };
+
+    const getCameraCreds = () => {
+        if (!data) return null;
+        const ip = (data.ip_address || "").split(":")[0];
+        const user = data.username || "";
+        const pass = data.password || "";
+        if (!ip || !user || !pass) return null;
+        return { ip, user, pass };
+    };
 
     // Fetch video source info (resolutions, frame rates) from camera
     useEffect(() => {
@@ -74,23 +163,22 @@ const CameraConfig = () => {
                 return;
             }
 
-            const api_node = localStorage.getItem("api_node");
-            if (!api_node) {
+            const base = getNodeBase();
+            if (!base) {
                 setLoadingSource(false);
                 return;
             }
 
-            const ip = (data.ip_address || "").split(":")[0];
-            const user = data.username || "";
-            const pass = data.password || "";
-
-            if (!ip || !user || !pass) {
+            const creds = getCameraCreds();
+            if (!creds) {
                 setLoadingSource(false);
                 return;
             }
+
+            const { ip, user, pass } = creds;
 
             try {
-                const res = await axios.get(`${api_node}vidSource/${ip}/${user}/${pass}`);
+                const res = await axios.get(`${base}vidSource/${encodePath(ip)}/${encodePath(user)}/${encodePath(pass)}`);
                 const responseData = res.data;
                 console.log("Video source data:", responseData);
 
@@ -102,6 +190,16 @@ const CameraConfig = () => {
                         if (r && r.width && r.height) return `${r.width}X${r.height}`;
                         return null;
                     }).filter(Boolean);
+                    const resArray2 = responseData.resolutions2.map((r) => {
+                        if (typeof r === 'string') return r;
+                        if (r && r.width && r.height) return `${r.width}X${r.height}`;
+                        return null;
+                    }).filter(Boolean);
+
+                    if (resArray2.length > 0) {
+                        setResolutions2(resArray2);
+                    }
+
                     if (resArray.length > 0) {
                         setResolutions(resArray);
                     }
@@ -112,6 +210,20 @@ const CameraConfig = () => {
                     const frameRates = responseData.frameRateRange.split(" ").map(Number);
                     setMinFrame(Math.min(...frameRates));
                     setMaxFrame(Math.max(...frameRates));
+                }
+
+                // Set codec options from API (if available) or fallback
+                const apiCodecs =
+                    responseData?.codecs ||
+                    responseData?.codecOptions ||
+                    responseData?.supportedCodecs ||
+                    null;
+
+                if (Array.isArray(apiCodecs) && apiCodecs.length > 0) {
+                    const normalized = apiCodecs
+                        .map((c) => (typeof c === "string" ? c.trim() : String(c ?? "").trim()))
+                        .filter(Boolean);
+                    if (normalized.length > 0) setCodecs(normalized);
                 }
             } catch (e) {
                 console.error("Failed to fetch video source info, using fallback values:", e);
@@ -143,22 +255,20 @@ const CameraConfig = () => {
             toast.warn("Please select a resolution before applying");
             return;
         }
-        const api_node = localStorage.getItem("api_node");
-        if (!api_node) {
+        const base = getNodeBase();
+        if (!base) {
             toast.error("Node API not configured (api_node missing)");
             return;
         }
 
-        if (!data) {
-            toast.warn("No camera data available");
+        const creds = getCameraCreds();
+        if (!creds) {
+            toast.warn("Missing camera credentials");
             return;
         }
 
-        const ip = (data.ip_address || "").split(":")[0];
-        const user = data.username || "";
-        const pass = data.password || "";
-
-        const url = `${api_node}changeRes/${ip}/${user}/${pass}/${value}`;
+        const { ip, user, pass } = creds;
+        const url = `${base}changeRes/${encodePath(ip)}/${encodePath(user)}/${encodePath(pass)}/${encodePath(value)}`;
         try {
             await axios.get(url);
             toast.success("Resolution change request sent successfully");
@@ -173,28 +283,143 @@ const CameraConfig = () => {
             toast.warn("Please select a framerate before applying");
             return;
         }
-        const api_node = localStorage.getItem("api_node");
-        if (!api_node) {
+        const base = getNodeBase();
+        if (!base) {
             toast.error("Node API not configured (api_node missing)");
             return;
         }
 
-        if (!data) {
-            toast.warn("No camera data available");
+        const creds = getCameraCreds();
+        if (!creds) {
+            toast.warn("Missing camera credentials");
             return;
         }
 
-        const ip = (data.ip_address || "").split(":")[0];
-        const user = data.username || "";
-        const pass = data.password || "";
-
-        const url = `${api_node}changeFrame/${ip}/${user}/${pass}/${value}`;
+        const { ip, user, pass } = creds;
+        const url = `${base}changeFrame/${encodePath(ip)}/${encodePath(user)}/${encodePath(pass)}/${encodePath(value)}`;
         try {
             await axios.get(url);
             toast.success("Framerate change request sent successfully");
         } catch (e) {
             console.error("changeFrame error", e);
             toast.error("Framerate change request failed");
+        }
+    };
+
+    const changeCodec = async (value) => {
+        if (!value) {
+            toast.warn("Please select a codec before applying");
+            return;
+        }
+
+        const base = getNodeBase();
+        if (!base) {
+            toast.error("Node API not configured (api_node missing)");
+            return;
+        }
+
+        const creds = getCameraCreds();
+        if (!creds) {
+            toast.warn("Missing camera credentials");
+            return;
+        }
+
+        const { ip, user, pass } = creds;
+        const url = `${base}changeCodec/${encodePath(ip)}/${encodePath(user)}/${encodePath(pass)}/${encodePath(value)}`;
+        try {
+            await axios.get(url);
+            toast.success("Codec change request sent successfully");
+        } catch (e) {
+            console.error("changeCodec error", e);
+            toast.error("Codec change request failed");
+        }
+    };
+
+    // Secondary stream (dummy API for now)
+    const changeResSecondary = async (value) => {
+        if (!value) {
+            toast.warn("Please select a resolution before applying");
+            return;
+        }
+
+        const base = getNodeBase();
+        if (!base) {
+            toast.error("Node API not configured (api_node missing)");
+            return;
+        }
+
+        const creds = getCameraCreds();
+        if (!creds) {
+            toast.warn("Missing camera credentials");
+            return;
+        }
+
+        const { ip, user, pass } = creds;
+        const url = `${base}changeRes2/${encodePath(ip)}/${encodePath(user)}/${encodePath(pass)}/${encodePath(value)}`;
+        try {
+            await axios.get(url);
+            toast.success("Secondary stream resolution request sent");
+        } catch (e) {
+            console.error("changeResSecondary error", e);
+            toast.error("Secondary stream resolution request failed");
+        }
+    };
+
+    const changeFrameSecondary = async (value) => {
+        if (!value) {
+            toast.warn("Please select a framerate before applying");
+            return;
+        }
+
+        const base = getNodeBase();
+        if (!base) {
+            toast.error("Node API not configured (api_node missing)");
+            return;
+        }
+
+        const creds = getCameraCreds();
+        if (!creds) {
+            toast.warn("Missing camera credentials");
+            return;
+        }
+
+        const { ip, user, pass } = creds;
+        const url = `${base}changeFrame2/${encodePath(ip)}/${encodePath(user)}/${encodePath(pass)}/${encodePath(value)}`;
+        try {
+            await axios.get(url);
+            toast.success("Secondary stream framerate request sent");
+        } catch (e) {
+            console.error("changeFrameSecondary error", e);
+            toast.error("Secondary stream framerate request failed");
+        }
+    };
+
+    const changeCodecSecondary = async (value) => {
+        if (!value) {
+            toast.warn("Please select a codec before applying");
+            return;
+        }
+
+        const base = getNodeBase();
+        if (!base) {
+            toast.error("Node API not configured (api_node missing)");
+            return;
+        }
+
+        const creds = getCameraCreds();
+        if (!creds) {
+            toast.warn("Missing camera credentials");
+            return;
+        }
+
+        const { ip, user, pass } = creds;
+        const url = `${base}changeCodec2/${encodePath(ip)}/${encodePath(user)}/${encodePath(pass)}/${encodePath(value)}`;
+        try {
+            await axios.get(url);
+            toast.success("Secondary stream codec request sent");
+        } catch (e) {
+            console.error("changeCodecSecondary error", e);
+            toast.error("Secondary stream codec request failed");
         }
     };
 
@@ -226,43 +451,67 @@ const CameraConfig = () => {
         }
     };
 
-    // Toggle day selection
-    const toggleDay = (day) => {
-        setSelectedDays((prev) =>
-            prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
-        );
-    };
-
-    // Apply schedule (dummy API)
+    // Apply schedule (same PUT + payload shape as VidsEdit.js)
     const applySchedule = async () => {
-        if (selectedDays.length === 0) {
-            toast.warn("Please select at least one day");
-            return;
-        }
-        if (!scheduleFrom || !scheduleTo) {
-            toast.warn("Please set both start and end times");
-            return;
-        }
-
-        const api_node = localStorage.getItem("api_node");
         if (!data) {
             toast.warn("No camera data available");
             return;
         }
 
-        const ip = (data.ip_address || "").split(":")[0];
-        const scheduleData = {
-            ip,
-            days: selectedDays,
-            from: scheduleFrom,
-            to: scheduleTo,
+        if (!api) {
+            toast.error("API base url missing (localStorage 'api')");
+            return;
+        }
+
+        const requiredFields = [
+            "username",
+            "device_name",
+            "password",
+            "ip_address",
+            "latitude",
+            "longitude",
+            "storage_days",
+            "device_id",
+        ];
+        for (const key of requiredFields) {
+            if (data[key] === undefined || data[key] === null || data[key] === "") {
+                toast.error(`Missing required field: ${key}`);
+                return;
+            }
+        }
+
+        const schedulePayload = {};
+        for (const day of scheduleDays) {
+            const value = getScheduleValue(recordingSchedule[day.key]);
+            if (value === null) {
+                toast.error(`${day.label}: Please select From and To time.`);
+                return;
+            }
+            if (value === "__INVALID_RANGE__") {
+                toast.error(`${day.label}: From time must be before To time.`);
+                return;
+            }
+            schedulePayload[day.payloadKey] = value;
+        }
+
+        const payload = {
+            username: data.username,
+            device_name: data.device_name,
+            password: data.password,
+            ip_address: data.ip_address,
+            latitude: data.latitude,
+            longitude: data.longitude,
+            device_category: "CAMERA",
+            project: "VIDS",
+            storage_days: data.storage_days,
+            device_id: data.device_id,
+            ...schedulePayload,
         };
 
-        // Dummy API call
-        const url = `${api_node || "/api/"}recording/schedule`;
+        const url = `${api}equipments/`;
         try {
-            console.log("Calling dummy schedule API:", url, scheduleData);
-            // await axios.post(url, scheduleData); // Uncomment when API is ready
+            const response = await axios.put(url, payload);
+            console.log("Apply schedule response:", response.data);
             toast.success("Recording schedule applied successfully");
         } catch (e) {
             console.error("applySchedule error", e);
@@ -271,7 +520,7 @@ const CameraConfig = () => {
     };
 
     return (
-        <div className={isDark ? "min-h-screen h-screen bg-gradient-to-b from-gray-900 to-gray-800 text-gray-100" : "min-h-screen bg-gray-50 text-gray-900"}>
+        <div className={isDark ? "h-screen bg-gradient-to-b from-gray-900 to-gray-800 text-gray-100" : "bg-gray-50 text-gray-900"}>
             <header className={isDark ? "backdrop-blur-sm  bg-gradient-to-r from-indigo-500 to-blue-500" : "text-white bg-gradient-to-r from-indigo-800 to-blue-500"}>
                 <div className="max-full mx-auto py-4 px-6 flex items-center justify-between">
                     <div className="flex items-center gap-4">
@@ -288,8 +537,8 @@ const CameraConfig = () => {
 
             <ToastContainer position="top-right" autoClose={3000} theme={isDark ? "dark" : "light"} />
 
-            <div className=" mx-auto p-6 flex items-center justify-center">
-                <div className={isDark ? "w-full max-w-3xl bg-gray-850/60 shadow-2xl rounded-2xl p-8 border border-gray-700" : "w-full max-w-3xl bg-white shadow-2xl rounded-2xl p-8"}>
+            <div className=" mx-auto overflow-y-auto p-6 flex items-center justify-center">
+                <div className={isDark ? "w-full max-w-6xl max-h-[80vh] overflow-y-auto bg-gray-850/60 shadow-2xl rounded-2xl p-8 border border-gray-700" : "w-full max-w-6xl max-h-[80vh] overflow-y-auto bg-white shadow-2xl rounded-2xl p-8"}>
                     <h1 className={isDark ? "text-3xl font-bold text-gray-100 mb-4" : "text-2xl font-semibold text-gray-700 mb-4"}>
                         Edit Camera Config
                     </h1>
@@ -306,52 +555,158 @@ const CameraConfig = () => {
                         </div>
                     </div>
 
-                    <div className="mb-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div>
-                            <label className="block text-sm font-medium mb-2">Resolution</label>
-                            <div className="flex gap-3">
-                                <select
-                                    value={selectedResolution}
-                                    onChange={(e) => setSelectedResolution(e.target.value)}
-                                    className={isDark ? "w-full border border-gray-700 rounded-lg p-3 bg-gray-900 text-gray-100 transition" : "w-full border border-gray-300 rounded-lg p-3 bg-white transition"}
-                                    disabled={loadingSource}
-                                >
-                                    <option value="">{loadingSource ? "Loading..." : "Select resolution"}</option>
-                                    {resolutions.map((res) => (
-                                        <option key={res} value={res}>{res}</option>
-                                    ))}
-                                </select>
-                                <button
-                                    onClick={() => changeRes(selectedResolution)}
-                                    className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-blue-500 text-white rounded-lg shadow-md hover:opacity-95 transition"
-                                    disabled={loadingSource}
-                                >
-                                    Apply
-                                </button>
+                    {/* Primary Stream */}
+                    <div className="mb-6">
+                        <div className={isDark ? "text-sm font-semibold text-gray-200 mb-3" : "text-sm font-semibold text-gray-700 mb-3"}>Primary Stream (Recording)</div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label className="block text-sm font-medium mb-2">Resolution</label>
+                                <div className="flex gap-3">
+                                    <select
+                                        value={primaryResolution}
+                                        onChange={(e) => setPrimaryResolution(e.target.value)}
+                                        className={isDark ? "w-full border border-gray-700 rounded-lg p-3 bg-gray-900 text-gray-100 transition" : "w-full border border-gray-300 rounded-lg p-3 bg-white transition"}
+                                        disabled={loadingSource}
+                                    >
+                                        <option value="">{loadingSource ? "Loading..." : "Select resolution"}</option>
+                                        {resolutions.map((res) => (
+                                            <option key={res} value={res}>{res}</option>
+                                        ))}
+                                    </select>
+                                    <button
+                                        onClick={() => changeRes(primaryResolution)}
+                                        className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-blue-500 text-white rounded-lg shadow-md hover:opacity-95 transition"
+                                        disabled={loadingSource}
+                                    >
+                                        Apply
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium mb-2">Framerate</label>
+                                <div className="flex gap-3">
+                                    <select
+                                        value={primaryFrame}
+                                        onChange={(e) => setPrimaryFrame(e.target.value)}
+                                        className={isDark ? "w-full border border-gray-700 rounded-lg p-3 bg-gray-900 text-gray-100 transition" : "w-full border border-gray-300 rounded-lg p-3 bg-white transition"}
+                                        disabled={loadingSource}
+                                    >
+                                        <option value="">{loadingSource ? "Loading..." : "Select fps"}</option>
+                                        {getFrameRateOptions().map((fps) => (
+                                            <option key={fps} value={fps}>{fps}</option>
+                                        ))}
+                                    </select>
+                                    <button
+                                        onClick={() => changeFrame(primaryFrame)}
+                                        className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-blue-500 text-white rounded-lg shadow-md hover:opacity-95 transition"
+                                        disabled={loadingSource}
+                                    >
+                                        Apply
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="md:col-span-2">
+                                <label className="block text-sm font-medium mb-2">Codec</label>
+                                <div className="flex gap-3">
+                                    <select
+                                        value={primaryCodec}
+                                        onChange={(e) => setPrimaryCodec(e.target.value)}
+                                        className={isDark ? "w-full border border-gray-700 rounded-lg p-3 bg-gray-900 text-gray-100 transition" : "w-full border border-gray-300 rounded-lg p-3 bg-white transition"}
+                                        disabled={loadingSource}
+                                    >
+                                        <option value="">{loadingSource ? "Loading..." : "Select codec"}</option>
+                                        {codecs.map((c) => (
+                                            <option key={c} value={c}>{c}</option>
+                                        ))}
+                                    </select>
+                                    <button
+                                        onClick={() => changeCodec(primaryCodec)}
+                                        className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-blue-500 text-white rounded-lg shadow-md hover:opacity-95 transition"
+                                        disabled={loadingSource}
+                                    >
+                                        Apply
+                                    </button>
+                                </div>
                             </div>
                         </div>
+                    </div>
 
-                        <div>
-                            <label className="block text-sm font-medium mb-2">Framerate</label>
-                            <div className="flex gap-3">
-                                <select
-                                    value={selectedFrame}
-                                    onChange={(e) => setSelectedFrame(e.target.value)}
-                                    className={isDark ? "w-full border border-gray-700 rounded-lg p-3 bg-gray-900 text-gray-100 transition" : "w-full border border-gray-300 rounded-lg p-3 bg-white transition"}
-                                    disabled={loadingSource}
-                                >
-                                    <option value="">{loadingSource ? "Loading..." : "Select fps"}</option>
-                                    {getFrameRateOptions().map((fps) => (
-                                        <option key={fps} value={fps}>{fps}</option>
-                                    ))}
-                                </select>
-                                <button
-                                    onClick={() => changeFrame(selectedFrame)}
-                                    className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-blue-500 text-white rounded-lg shadow-md hover:opacity-95 transition"
-                                    disabled={loadingSource}
-                                >
-                                    Apply
-                                </button>
+                    {/* Secondary Stream */}
+                    <div className="mb-4">
+                        <div className={isDark ? "text-sm font-semibold text-gray-200 mb-3" : "text-sm font-semibold text-gray-700 mb-3"}>Secondary Stream (Live)</div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label className="block text-sm font-medium mb-2">Resolution</label>
+                                <div className="flex gap-3">
+                                    <select
+                                        value={secondaryResolution}
+                                        onChange={(e) => setSecondaryResolution(e.target.value)}
+                                        className={isDark ? "w-full border border-gray-700 rounded-lg p-3 bg-gray-900 text-gray-100 transition" : "w-full border border-gray-300 rounded-lg p-3 bg-white transition"}
+                                        disabled={loadingSource}
+                                    >
+                                        <option value="">{loadingSource ? "Loading..." : "Select resolution"}</option>
+                                        {resolutions2.map((res) => (
+                                            <option key={res} value={res}>{res}</option>
+                                        ))}
+                                    </select>
+                                    <button
+                                        onClick={() => changeResSecondary(secondaryResolution)}
+                                        className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-blue-500 text-white rounded-lg shadow-md hover:opacity-95 transition"
+                                        disabled={loadingSource}
+                                    >
+                                        Apply
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium mb-2">Framerate</label>
+                                <div className="flex gap-3">
+                                    <select
+                                        value={secondaryFrame}
+                                        onChange={(e) => setSecondaryFrame(e.target.value)}
+                                        className={isDark ? "w-full border border-gray-700 rounded-lg p-3 bg-gray-900 text-gray-100 transition" : "w-full border border-gray-300 rounded-lg p-3 bg-white transition"}
+                                        disabled={loadingSource}
+                                    >
+                                        <option value="">{loadingSource ? "Loading..." : "Select fps"}</option>
+                                        {getFrameRateOptions().map((fps) => (
+                                            <option key={fps} value={fps}>{fps}</option>
+                                        ))}
+                                    </select>
+                                    <button
+                                        onClick={() => changeFrameSecondary(secondaryFrame)}
+                                        className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-blue-500 text-white rounded-lg shadow-md hover:opacity-95 transition"
+                                        disabled={loadingSource}
+                                    >
+                                        Apply
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="md:col-span-2">
+                                <label className="block text-sm font-medium mb-2">Codec</label>
+                                <div className="flex gap-3">
+                                    <select
+                                        value={secondaryCodec}
+                                        onChange={(e) => setSecondaryCodec(e.target.value)}
+                                        className={isDark ? "w-full border border-gray-700 rounded-lg p-3 bg-gray-900 text-gray-100 transition" : "w-full border border-gray-300 rounded-lg p-3 bg-white transition"}
+                                        disabled={loadingSource}
+                                    >
+                                        <option value="">{loadingSource ? "Loading..." : "Select codec"}</option>
+                                        {codecs.map((c) => (
+                                            <option key={c} value={c}>{c}</option>
+                                        ))}
+                                    </select>
+                                    <button
+                                        onClick={() => changeCodecSecondary(secondaryCodec)}
+                                        className="px-4 py-2 bg-gradient-to-r from-indigo-500 to-blue-500 text-white rounded-lg shadow-md hover:opacity-95 transition"
+                                        disabled={loadingSource}
+                                    >
+                                        Apply
+                                    </button>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -380,46 +735,92 @@ const CameraConfig = () => {
                             Recording Schedule
                         </label>
                         <div className={`p-5 rounded-xl border ${isDark ? "bg-gray-800 border-gray-700" : "bg-gradient-to-br from-white to-gray-50 border-gray-200"} shadow-sm`}>
-                            {/* Days Selection */}
-                            <div className="mb-4">
-                                <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">Select Days</span>
-                                <div className="flex flex-wrap gap-2 mt-2">
-                                    {DAYS.map((day) => (
-                                        <button
-                                            key={day}
-                                            onClick={() => toggleDay(day)}
-                                            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 ${selectedDays.includes(day)
-                                                ? "bg-gradient-to-r from-indigo-500 to-blue-500 text-white shadow-md scale-105"
-                                                : isDark
-                                                    ? "bg-gray-700 text-gray-300 hover:bg-gray-600"
-                                                    : "bg-gray-100 text-gray-600 hover:bg-gray-200"
-                                                }`}
-                                        >
-                                            {day}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
 
-                            {/* Time Selection */}
-                            <div className="grid grid-cols-2 gap-4 mb-4">
-                                <div>
-                                    <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">From</span>
-                                    <input
-                                        type="time"
-                                        value={scheduleFrom}
-                                        onChange={(e) => setScheduleFrom(e.target.value)}
-                                        className={`w-full mt-2 p-3 rounded-lg border ${isDark ? "bg-gray-900 border-gray-700 text-white" : "bg-white border-gray-300"} focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition`}
-                                    />
-                                </div>
-                                <div>
-                                    <span className="text-xs font-medium text-gray-500 uppercase tracking-wider">To</span>
-                                    <input
-                                        type="time"
-                                        value={scheduleTo}
-                                        onChange={(e) => setScheduleTo(e.target.value)}
-                                        className={`w-full mt-2 p-3 rounded-lg border ${isDark ? "bg-gray-900 border-gray-700 text-white" : "bg-white border-gray-300"} focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition`}
-                                    />
+                            <div className="w-full pt-1">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                                    {scheduleDays.map((day) => {
+                                        const dayState = recordingSchedule[day.key];
+                                        const isCustom = dayState?.mode === "Custom";
+                                        const mode = dayState?.mode || "True";
+                                        return (
+                                            <div
+                                                key={day.key}
+                                                className={`p-3 rounded-lg border shadow-sm ${isDark ? "bg-gray-900 border-gray-700" : "bg-white border-gray-100"}`}
+                                            >
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <div>
+                                                        <div className={isDark ? "text-sm font-medium text-gray-100" : "text-sm font-medium text-gray-800"}>{day.label}</div>
+                                                        <div className={isDark ? "text-xs text-gray-400" : "text-xs text-gray-500"}>Recording</div>
+                                                    </div>
+
+                                                    <div className={`inline-flex rounded-md p-1 ${isDark ? "bg-gray-800" : "bg-gray-100"}`}>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => updateSchedule(day.key, { mode: "True", from: "", to: "" })}
+                                                            className={`px-3 py-1 rounded-md text-xs font-medium ${mode === "True"
+                                                                ? isDark
+                                                                    ? "bg-gray-700 text-green-300 shadow-sm"
+                                                                    : "bg-white text-green-700 shadow-sm"
+                                                                : isDark
+                                                                    ? "text-gray-300"
+                                                                    : "text-gray-700"}`}
+                                                        >
+                                                            Always
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => updateSchedule(day.key, { mode: "False", from: "", to: "" })}
+                                                            className={`px-3 py-1 rounded-md text-xs font-medium ${mode === "False"
+                                                                ? isDark
+                                                                    ? "bg-gray-700 text-gray-200 shadow-sm"
+                                                                    : "bg-white text-gray-600 shadow-sm"
+                                                                : isDark
+                                                                    ? "text-gray-300"
+                                                                    : "text-gray-700"}`}
+                                                        >
+                                                            Off
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => updateSchedule(day.key, { mode: "Custom" })}
+                                                            className={`px-3 py-1 rounded-md text-xs font-medium ${mode === "Custom"
+                                                                ? isDark
+                                                                    ? "bg-gray-700 text-indigo-300 shadow-sm"
+                                                                    : "bg-white text-indigo-600 shadow-sm"
+                                                                : isDark
+                                                                    ? "text-gray-300"
+                                                                    : "text-gray-700"}`}
+                                                        >
+                                                            Custom
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                {isCustom && (
+                                                    <div className="mt-3 grid grid-cols-2 gap-2 items-end">
+                                                        <div>
+                                                            <label className={isDark ? "block text-xs font-medium text-gray-300" : "block text-xs font-medium text-gray-600"}>From</label>
+                                                            <input
+                                                                type="time"
+                                                                value={dayState.from}
+                                                                onChange={(e) => updateSchedule(day.key, { from: e.target.value })}
+                                                                className={`mt-1 block w-full rounded-md border p-1 text-sm ${isDark ? "border-gray-700 bg-gray-800 text-white" : "border-gray-200 bg-gray-50"}`}
+                                                            />
+                                                        </div>
+                                                        <div>
+                                                            <label className={isDark ? "block text-xs font-medium text-gray-300" : "block text-xs font-medium text-gray-600"}>To</label>
+                                                            <input
+                                                                type="time"
+                                                                value={dayState.to}
+                                                                onChange={(e) => updateSchedule(day.key, { to: e.target.value })}
+                                                                className={`mt-1 block w-full rounded-md border p-1 text-sm ${isDark ? "border-gray-700 bg-gray-800 text-white" : "border-gray-200 bg-gray-50"}`}
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             </div>
 
