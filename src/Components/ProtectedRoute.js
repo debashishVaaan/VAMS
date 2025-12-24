@@ -21,6 +21,7 @@ const ProtectedRoute = (props) => {
         localStorage.setItem("api_node", data.api_node);
         localStorage.setItem("ws", data.ws);
         localStorage.setItem("motion", data.motion);
+        localStorage.setItem("platform", data.platform);
 
         localStorage.setItem("api", data.api_ip_port);
         // localStorage.setItem("api", "http://192.168.0.165:8000/");

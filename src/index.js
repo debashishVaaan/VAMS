@@ -34,6 +34,7 @@ import GroupConfig from "./VMS/AddGroup/GroupConfig";
 import GroupsList from "./VMS/GroupList/GroupsList";
 import UserActivity from "./VMS/UserActivity";
 import MotionVideo from "./VMS/MotionVideo";
+import Events from "./VMS/Events";
 import Messidata from "./messidata";
 import { PermissionProvider } from "./PermissionContext";
 import { ToastContainer } from "react-toastify";
@@ -267,6 +268,17 @@ root.render(
                   <ProtectedRoute>
                     <Navbar />
                     <RoadCondition />
+                    <Footer />
+                  </ProtectedRoute>
+                }
+              />
+
+              <Route
+                path="/Events"
+                element={
+                  <ProtectedRoute>
+                    <Navbar />
+                    <Events />
                     <Footer />
                   </ProtectedRoute>
                 }

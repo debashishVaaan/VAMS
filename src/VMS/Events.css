@@ -1,0 +1,62 @@
+/* Keep filters/actions visible; only table area scrolls */
+.vids-page-table-wrapper.events-page {
+  /* Allow filter dropdowns to extend beyond the wrapper even when the table is empty */
+  overflow: visible;
+}
+
+/* Ensure filter header stacks above the table scroller */
+.vids-page-table-wrapper.events-page .vids-page-header {
+  position: relative;
+  z-index: 50;
+  overflow: visible;
+}
+
+.events-table-scroll {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  z-index: 1;
+  overflow: auto;
+}
+
+/* Sticky column headers within the scroll container */
+.events-table-scroll .vids-page-fl-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+/* Dark mode (scoped to this page only) */
+.vids-page-table-wrapper.events-page.events-dark {
+  background: #141929;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.35);
+}
+
+.vids-page-table-wrapper.events-page.events-dark .vids-page-fl-table tbody td {
+  border-color: #374151;
+  color: #e5e7eb;
+}
+
+.vids-page-table-wrapper.events-page.events-dark .vids-page-fl-table thead th {
+  border-color: #374151;
+}
+
+.vids-page-table-wrapper.events-page.events-dark .vids-page-trtable {
+  background-color: #111827;
+}
+
+.vids-page-table-wrapper.events-page.events-dark .vids-page-trtable:nth-child(even) {
+  background-color: #0f172a;
+}
+
+.vids-page-table-wrapper.events-page.events-dark .vids-page-trtable:hover {
+  background: #1f2937;
+}
+
+.vids-page-table-wrapper.events-page.events-dark .events-table-scroll {
+  scrollbar-color: #4b5563 #111827;
+}
+
+.vids-page-table-wrapper.events-page.events-dark input[type="datetime-local"] {
+  color-scheme: dark;
+}

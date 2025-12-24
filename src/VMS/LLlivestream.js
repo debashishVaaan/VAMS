@@ -466,7 +466,10 @@ export default function LLLive() {
   // Derived camera list suitable for AlarmModal (id/name/groupId)
   const cameraListProp = React.useMemo(() => {
     try {
-      return (cameraList.current || []).map((name) => ({ id: idmap.current[name] || name, name }));
+      return (cameraList.current || []).map((name) => {
+        const ip = (ptzCamerasList.current?.[name]?.[0] || "").toString();
+        return { id: idmap.current[name] || name, name, ip };
+      });
     } catch (e) {
       return [];
     }
