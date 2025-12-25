@@ -6,12 +6,12 @@ import "../VidsMap/VidsList.css";
 import "./Events.css";
 import EventsCharts from "./EventsCharts";
 
-const API_BASE = localStorage.getItem("platform") || "";
+const API_BASE = localStorage.getItem("api_node") || "";
 const ENDPOINTS = {
-    vids: `${API_BASE}/vids`,
-    motion: `${API_BASE}/motion_detection`,
-    videoLoss: `${API_BASE}/vams_video_loss`,
-    speed: `${API_BASE}/csvds`,
+    vids: `${API_BASE}vids`,
+    motion: `${API_BASE}motion_detection`,
+    videoLoss: `${API_BASE}vams_video_loss`,
+    speed: `${API_BASE}csvds`,
 };
 
 const MONTHS = [

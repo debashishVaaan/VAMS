@@ -15,6 +15,7 @@ import { usePermission } from "../PermissionContext";
 
 export default function AlternateNav() {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [health, setHealth] = useState(localStorage.getItem("health"));
   const { hasPermission } = usePermission();
   const apiUrl = localStorage.getItem("api");
   const navigate = useNavigate();
@@ -445,6 +446,17 @@ export default function AlternateNav() {
                               User Activities
                             </Link>
                           </li>
+                          <li>
+                            <a
+                              onClick={() => setDrawerOpen(false)}
+                              href={health}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
+                            >
+                              Health Monitoring
+                            </a>
+                          </li>
                           {/* {permissions.toString().includes(3) && (
                             <li>
                               <Link
@@ -511,10 +523,10 @@ export default function AlternateNav() {
                           <li>
                             <Link
                               onClick={() => setDrawerOpen(false)}
-                              to="/MotionVideo"
+                              to="/Events"
                               className="block px-4 py-2 hover:bg-gray-900 hover:text-white"
                             >
-                              Motion Events
+                              Events
                             </Link>
                           </li>
                           {/* --------------------------------------Graphical Dashboard Or Charts ------------------------------------------- */}

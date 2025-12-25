@@ -1338,7 +1338,7 @@ export default function LLLive() {
       message.text = "Motion Detected";
     else if (x == 'accident')
       message.text = "Accident Detected";
-    else if (x == 'stopped-vehicle')
+    else if (x == 'stopped-vehicle' || x == 'vehicle-stopped')
       message.text = "Stopped Vehicle Detected";
     else if (x == 'video-loss')
       message.text = "Video Loss Detected";
@@ -1370,7 +1370,7 @@ export default function LLLive() {
       }
       console.log("websocket data is " + event.data);
       console.log('devce is ' + ports.current[data.device_name] + data.device_name)
-      localStorage.setItem("videoURL", data.device_name);
+      // localStorage.setItem("videoURL", data.device_name);
       setmotioncamera(data.device_name);
       setVideoURL(ports.current[data.device_name] + data.device_name)
 
@@ -1393,6 +1393,8 @@ export default function LLLive() {
               alertAudio(alarm.name)
             }
             if (alarm.popup) {
+              localStorage.setItem("videoURL", data.device_name);
+
               handleMotion();
             }
             else {

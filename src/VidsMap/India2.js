@@ -4,6 +4,7 @@ import axios from "axios";
 import "mapbox-gl/dist/mapbox-gl.css";
 import "./India.css";
 import Mpegts from "mpegts.js";
+import LiveStreamPopup from "./LiveStreamPopup";
 
 function India2() {
     const apiUrl = localStorage.getItem("api");
@@ -11,7 +12,7 @@ function India2() {
     const mapRef = useRef(null);
     const markersRef = useRef(new Map()); // deviceId -> { marker, element, video, hls, expanded }
     const geojsonRef = useRef([]);
-    const expandedCameraRef = useRef(null);
+    const [activeLive, setActiveLive] = useState(null); // { url, title, deviceId }
 
     const [mapStyle, setMapStyle] = useState(
         "mapbox://styles/mapbox/streets-v12"
@@ -131,32 +132,32 @@ function India2() {
         });
     }, [calculateDistance, destroyHLS, startStream]);
 
-    const toggleExpanded = useCallback((deviceId) => {
-        const markerData = markersRef.current.get(deviceId);
-        if (!markerData) return;
+    const buildStreamUrl = useCallback(
+        (feature) => {
+            if (!feature) return "";
+            return wsUrl + "stream" + (parseInt(feature.device_id) % 5) + "/" + feature.device_name;
+        },
+        [wsUrl]
+    );
 
-        if (expandedCameraRef.current && expandedCameraRef.current !== deviceId) {
-            const prevMarkerData = markersRef.current.get(expandedCameraRef.current);
-            if (prevMarkerData && prevMarkerData.markerElement) {
-                prevMarkerData.markerElement.classList.remove('expanded');
-                prevMarkerData.markerElement.classList.add('thumbnail');
-                prevMarkerData.expanded = false;
-            }
-        }
+    const openLiveModal = useCallback(
+        (feature) => {
+            if (!feature) return;
+            const url = buildStreamUrl(feature);
+            setActiveLive({
+                url,
+                title: feature.device_name,
+                deviceId: feature.device_id,
+            });
 
-        const targetElement = markerData.markerElement || markerData.element;
+            // Free the thumbnail stream for this camera to avoid duplicate streams.
+            destroyHLS(feature.device_id);
+        },
+        [buildStreamUrl, destroyHLS]
+    );
 
-        if (markerData.expanded) {
-            targetElement.classList.remove('expanded');
-            targetElement.classList.add('thumbnail');
-            markerData.expanded = false;
-            expandedCameraRef.current = null;
-        } else {
-            targetElement.classList.remove('thumbnail');
-            targetElement.classList.add('expanded');
-            markerData.expanded = true;
-            expandedCameraRef.current = deviceId;
-        }
+    const closeLiveModal = useCallback(() => {
+        setActiveLive(null);
     }, []);
 
     const createVideoMarker = useCallback((feature) => {
@@ -189,24 +190,14 @@ function India2() {
 
         markerElement.appendChild(overlay);
 
-        const closeBtn = document.createElement("button");
-        closeBtn.className = "close-btn";
-        closeBtn.innerHTML = "×";
-        closeBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            toggleExpanded(feature.device_id);
-        });
-        markerElement.appendChild(closeBtn);
-
-        markerElement.addEventListener("click", (e) => {
-            if (e.target === closeBtn) return;
-            toggleExpanded(feature.device_id);
+        markerElement.addEventListener("click", () => {
+            openLiveModal(feature);
         });
 
         wrapper.appendChild(markerElement);
 
         return { element: wrapper, video, markerElement };
-    }, [toggleExpanded]);
+    }, [openLiveModal]);
 
     const debounce = (func, wait) => {
         let timeout;
@@ -284,7 +275,6 @@ function India2() {
                         markerElement,  // Store the inner marker element for class changes
                         video,
                         hls: null,
-                        expanded: false,
                         feature
                     });
 
@@ -363,6 +353,14 @@ function India2() {
                     </option>
                 </select>
             </div>
+
+            {activeLive ? (
+                <LiveStreamPopup
+                    url={activeLive.url}
+                    title={activeLive.title}
+                    onClose={closeLiveModal}
+                />
+            ) : null}
         </>
     );
 }

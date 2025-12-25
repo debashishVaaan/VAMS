@@ -717,11 +717,11 @@ export default function AlarmModal(props) {
                                 <thead className="bg-gray-100 sticky top-0">
                                     <tr>
                                         <th className="  p-2 text-left">Type</th>
-                                        <th className="  p-2">Enabled</th>
+                                        <th className="  p-2">Enable</th>
                                         <th className="  p-2">Popup</th>
                                         <th className="  p-2">Sound</th>
-                                        <th className="  p-2">Default Pre-record</th>
-                                        <th className=" p-2">Per-camera Pre-record</th>
+                                        {/* <th className="  p-2">Default Pre-record</th> */}
+                                        {/* <th className=" p-2">Per-camera Pre-record</th> */}
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -755,7 +755,7 @@ export default function AlarmModal(props) {
                                                     idPrefix={`sound-${alarm.id}`}
                                                 />
                                             </td>
-                                            <td className="w-auto p-2">
+                                            {/* <td className="w-auto p-2">
                                                 <select value={alarm.preRecordDefault || 0} onChange={e => setAlarmDefaultPreRecord(alarm.id, parseInt(e.target.value || 0))} className="border p-1">
                                                     <option value={0}>(none)</option>
                                                     {durationOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -781,7 +781,7 @@ export default function AlarmModal(props) {
                                                         {durationOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                                                     </select>
                                                 </div>
-                                            </td>
+                                            </td> */}
                                         </tr>
                                     ))}
                                 </tbody>
@@ -831,9 +831,9 @@ export default function AlarmModal(props) {
                                 <button className="px-3 py-1 mr-2 bg-yellow-500 text-white rounded" onClick={handlePrint}>Print</button>
                                 <button className="px-3 py-1 bg-gray-300 rounded" onClick={() => { setFilterDevice(''); setTimeFrom(''); setTimeTo(''); }}>Clear filters</button>
                             </div>
-                            <div>
+                            {/* <div>
                                 <button className="px-3 py-1 bg-red-600 text-white rounded" onClick={handleArchive}>Archive selected</button>
-                            </div>
+                            </div> */}
                         </div>
 
                         <div className="mt-4 max-h-80 overflow-auto border rounded">

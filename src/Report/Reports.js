@@ -739,17 +739,17 @@ function Report() {
   return (
     <>
       <ToastContainer />
-      <div className="relative report-users-page bg-gray-100 min-h-max">
-        <header className="relative bg-white shadow z-30">
-          <div className="max-full mx-auto py-1 px-5">
-            <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-              <TbReportSearch className="inline" />
+      <div className="relative report-users-page min-h-max bg-slate-50">
+        <header className="relative z-30 bg-slate-800">
+          <div className="max-full mx-auto px-5 py-2">
+            <h1 className="flex items-center gap-2 text-xl font-semibold text-white">
+              <TbReportSearch className="inline text-indigo-200" />
               Reports
             </h1>
           </div>
         </header>
-        <div className="absolute inset-0 bg-cover bg-center reportwall z-0">
-          <div className="absolute inset-0 bg-black opacity-50"></div>
+        <div className="absolute inset-0 z-0 bg-gradient-to-br from-slate-500 via-white to-indigo-500">
+          <div className="pointer-events-none absolute inset-0 opacity-0"></div>
         </div>
 
         <div className="max-w-7xl mx-auto pt-4 sm:px-6 lg:px-8 flex flex-col items-center justify-center">
@@ -759,7 +759,7 @@ function Report() {
               id="report-select"
               value={selectedReport}
               onChange={handleReportChange}
-              className="block appearance-none w-full py-2 px-3 bg-gray-800 text-white border border-gray-600 rounded-md focus:outline-none focus:ring focus:ring-blue-500 mb-6"
+              className="mb-6 block w-full appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="" disabled hidden>
                 Select Report Type
@@ -771,17 +771,17 @@ function Report() {
 
             </select>
             {/* Custom dropdown icon */}
-            <IoIosArrowDropdownCircle className="absolute inset-y-0 right-4 flex items-center h-3/5 pointer-events-none text-white text-2xl" />
+            <IoIosArrowDropdownCircle className="pointer-events-none absolute inset-y-0 right-4 flex h-3/5 items-center text-2xl text-slate-500" />
           </div>
 
           {/* Generate Events Report Section */}
           {selectedReport === "Events" && (
-            <div className="bg-white shadow px-6 py-8 rounded-md absolute top-28">
+            <div className="absolute top-28 rounded-xl border border-slate-200 bg-white px-6 py-8 shadow-lg">
               <div className="mb-6">
-                <h2 className="text-lg font-semibold text-gray-800">
+                <h2 className="text-lg font-semibold text-slate-900">
                   Generate {selectedReport} Report{" "}
                 </h2>
-                <span className="text-xs text-red-600">
+                <span className="text-xs text-rose-600">
                   (*Select a date range to filter the events report.)
                 </span>
               </div>
@@ -799,7 +799,7 @@ function Report() {
                     timeCaption="Time"
                     isClearable
                     placeholderText="Select start date and time"
-                    className="border border-gray-300 p-1 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                    className="rounded-lg border border-slate-300 p-1 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
                     showYearDropdown
                     scrollableYearDropdown
                     yearDropdownItemNumber={51}
@@ -819,7 +819,7 @@ function Report() {
                     timeCaption="Time"
                     isClearable
                     placeholderText="Select end date and time"
-                    className="border border-gray-300 p-1 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                    className="rounded-lg border border-slate-300 p-1 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
                     showYearDropdown
                     scrollableYearDropdown
                     yearDropdownItemNumber={51}
@@ -830,7 +830,7 @@ function Report() {
               </div>
 
               <button
-                className={`w-full md:w-fit text-white bg-gradient-to-r from-cyan-500 via-cyan-600 to-cyan-700 hover:bg-gradient-to-br focus:ring-4 focus:outline-none focus:ring-cyan-300 dark:focus:ring-cyan-800 font-medium py-1.5 px-4 rounded-lg transition ease-in-out duration-300 ${hasPermission("report", "report generate") ? "cursor-pointer" : "cursor-not-allowed"}`}
+                className={`w-full md:w-fit rounded-lg bg-indigo-600 px-4 py-1.5 font-medium text-white shadow-sm transition duration-200 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 ${hasPermission("report", "report generate") ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
                 onClick={generateEventsReport}
               >
                 Generate {selectedReport} Report
@@ -840,12 +840,12 @@ function Report() {
 
           {/* Generate Users Report Section */}
           {selectedReport === "Users" && (
-            <div className="generateBtn bg-white shadow px-6 py-5 rounded-md absolute top-28">
-              <h2 className="text-lg font-semibold text-gray-800 mb-4">
+            <div className="generateBtn absolute top-28 rounded-xl border border-slate-200 bg-white px-6 py-5 shadow-lg">
+              <h2 className="mb-4 text-lg font-semibold text-slate-900">
                 Generate {selectedReport} Reports
               </h2>
               <button
-                className={`text-white bg-gradient-to-r from-cyan-400 via-cyan-500 to-cyan-600 hover:bg-gradient-to-br focus:ring-4 focus:outline-none focus:ring-cyan-300 dark:focus:ring-teal-800 font-medium rounded-lg py-1.5 px-4 transition ease-in-out duration-300 w-fit sm:w-auto ${hasPermission("report", "report generate") ? "cursor-pointer" : "cursor-not-allowed"}`}
+                className={`w-fit rounded-lg bg-indigo-600 px-4 py-1.5 font-medium text-white shadow-sm transition duration-200 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 sm:w-auto ${hasPermission("report", "report generate") ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
                 onClick={generatePdf}
               >
                 Generate {selectedReport} Report
@@ -864,35 +864,35 @@ function Report() {
             //     Generate {selectedReport} Report
             //   </button>
             // </div>
-            <div className="bg-white shadow px-6 py-8 rounded-md absolute top-28">
+            <div className="absolute top-28 rounded-xl border border-slate-200 bg-white px-6 py-8 shadow-lg">
               <div className="mb-6">
-                <h2 className="text-lg font-semibold text-gray-800">
+                <h2 className="text-lg font-semibold text-slate-900">
                   Generate {selectedReport} Report{" "}
                 </h2>
 
-                <span className="text-xs text-red-600">
+                <span className="text-xs text-rose-600">
                   (*Filter the Activity report by Date Range and User.)
                 </span>
               </div>
               <div className="relative">
                 <div className="flex gap-1"> <label className="eventLabel">Select User: </label>
                   <button
-                    className="flex items-center mr-2 border border-gray-300 p-1 rounded-lg shadow-sm focus:ring-gray-500 focus:border-gray-500 bg-transparent text-gray-800 px-2 py-1 focus:outline-nonefocus:ring-gray-500"
+                    className="mr-2 flex items-center rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-900 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     onClick={() => setDropdownOpen(!dropdownOpen)} // Toggle dropdown
                   >
                     {username}
-                    <span><IoMdArrowDropdown /></span>
+                    <span className="text-slate-600"><IoMdArrowDropdown /></span>
                   </button></div>
 
                 {dropdownOpen && (
-                  <div className="absolute bg-white shadow-md rounded-lg w-40 z-50">
+                  <div className="absolute z-50 w-56 rounded-lg border border-slate-200 bg-white shadow-lg">
                     <button
                       // key={index}
                       onClick={() => {
                         setUsername("All Users Activities");
                         setDropdownOpen(false);
                       }}
-                      className={`block w-full text-left px-4 py-2 text-sm hover:bg-gray-200 ${username === "All Users Activities" ? "bg-gray-300 font-semibold" : "text-gray-800"
+                      className={`block w-full px-4 py-2 text-left text-sm transition hover:bg-slate-50 ${username === "All Users Activities" ? "bg-indigo-50 font-semibold text-indigo-700" : "text-slate-800"
                         }`}
                     >
                       All Users Activities
@@ -906,7 +906,7 @@ function Report() {
                             setUsername(item);
                             setDropdownOpen(false);
                           }}
-                          className={`block w-full text-left px-4 py-2 text-sm hover:bg-gray-200 ${username === item ? "bg-gray-300 font-semibold" : "text-gray-800"
+                          className={`block w-full px-4 py-2 text-left text-sm transition hover:bg-slate-50 ${username === item ? "bg-indigo-50 font-semibold text-indigo-700" : "text-slate-800"
                             }`}
                         >
                           {item}
@@ -928,7 +928,7 @@ function Report() {
                         start: e.target.value,
                       }))
                     }
-                    className="border border-gray-300 p-1 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                    className="rounded-lg border border-slate-300 p-1 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
                   />
                 </div>
 
@@ -944,14 +944,14 @@ function Report() {
                         end: e.target.value,
                       }))
                     }
-                    className="border border-gray-300 p-1 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                    className="rounded-lg border border-slate-300 p-1 shadow-sm focus:border-indigo-500 focus:ring-indigo-500"
                   />
                 </div>
 
               </div>
 
               <button
-                className={`w-full md:w-fit text-white bg-gradient-to-r from-cyan-500 via-cyan-600 to-cyan-700 hover:bg-gradient-to-br focus:ring-4 focus:outline-none focus:ring-cyan-300 dark:focus:ring-cyan-800 font-medium py-1.5 px-4 rounded-lg transition ease-in-out duration-300 ${hasPermission("report", "report generate") ? "cursor-pointer" : "cursor-not-allowed"}`}
+                className={`w-full md:w-fit rounded-lg bg-indigo-600 px-4 py-1.5 font-medium text-white shadow-sm transition duration-200 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 ${hasPermission("report", "report generate") ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
                 onClick={generateUsersActivitiesPdf}
               >
                 Generate {selectedReport} Report
@@ -961,12 +961,12 @@ function Report() {
 
           {/* Generate Camera Report Section */}
           {selectedReport === "Camera" && (
-            <div className="genrateBtn bg-white shadow px-6 py-5 rounded-md absolute top-28 ">
-              <h2 className="text-lg font-semibold text-gray-800 mb-4">
+            <div className="genrateBtn absolute top-28 rounded-xl border border-slate-200 bg-white px-6 py-5 shadow-lg ">
+              <h2 className="mb-4 text-lg font-semibold text-slate-900">
                 Generate {selectedReport} Reports
               </h2>
               <button
-                className={`text-white bg-gradient-to-r from-cyan-400 via-cyan-500 to-cyan-600 hover:bg-gradient-to-br focus:ring-4 focus:outline-none focus:ring-cyan-300 dark:focus:ring-teal-800 font-medium py-1.5 px-4 rounded-lg transition ease-in-out duration-300 w-fit sm:w-auto ${hasPermission("report", "report generate") ? "cursor-pointer" : "cursor-not-allowed"}`}
+                className={`w-fit rounded-lg bg-indigo-600 px-4 py-1.5 font-medium text-white shadow-sm transition duration-200 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 sm:w-auto ${hasPermission("report", "report generate") ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}
                 onClick={generateCameraReport}
               >
                 Generate {selectedReport} Report

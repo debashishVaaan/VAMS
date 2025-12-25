@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { Outlet } from "react-router-dom";
 import Navbar from "./Components/Navbar";
 import India from "./VidsMap/India";
+import India2 from "./VidsMap/India2";
+
 import { useTheme } from "./ThemeContext";
 
 function App() {
@@ -26,7 +28,7 @@ function App() {
         isDarkMode={isDarkMode}
         toggleDarkMode={toggleDarkMode}
       />
-      <India />
+      <India2 />
     </>
   );
 }
