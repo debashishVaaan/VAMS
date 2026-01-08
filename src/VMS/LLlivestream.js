@@ -90,6 +90,17 @@ export default function LLLive() {
   const [ptzLocks, setPtzLocks] = useState({});
   const lastPtzToastRef = useRef({});
 
+  // Rotation pointer should persist across renders/interval ticks.
+  const rotateIndexRef = useRef(0);
+  const prevRotateRef = useRef(0);
+
+  // Refs to avoid stale state inside setInterval callback.
+  const gridRef = useRef(2);
+  const layoutRef = useRef(false);
+  const layout1Ref = useRef(false);
+  const layout2Ref = useRef(false);
+  const cameraAccessListRef = useRef([]);
+
   const roleRank = (role) => {
     const r = (role || "").toString().trim().toLowerCase();
     if (r === "admin") return 3;
@@ -170,7 +181,7 @@ export default function LLLive() {
 
     const allowed = new Set(cameraAccessList);
     // Clean rotation pool so removed cameras are not reintroduced.
-    rotateList.current = (rotateList.current || []).filter((name) => allowed.has(name));
+    rotateList.current = (rotateList.current || []).filter((name) => allowed.has(name) || hasCameraPermission(name));
 
     const centers = document.querySelectorAll('[id^="cen-"]');
     centers.forEach((centerEl) => {
@@ -179,7 +190,7 @@ export default function LLLive() {
 
       const currentName = (centerEl.innerText || "").trim();
       if (!currentName) return;
-      if (!allowed.has(currentName)) {
+      if (!allowed.has(currentName) && !hasCameraPermission(currentName)) {
         removeVideo(idx);
       }
     });
@@ -323,7 +334,7 @@ export default function LLLive() {
 
   const withPtzAccess = (camName, action) => {
     if (!camName) return;
-    if (blockPtzIfLocked(camName)) return;
+    // if (blockPtzIfLocked(camName)) return;
     ensureCameraPermission(camName, "ptz", action);
   };
 
@@ -331,7 +342,7 @@ export default function LLLive() {
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
     if (!camCfg) return;
-    if (blockPtzIfLocked(camName)) return;
+    // if (blockPtzIfLocked(camName)) return;
 
     const url =
       typeof commandPathOrBuilder === "function"
@@ -591,10 +602,24 @@ export default function LLLive() {
   var videoLoaded = useRef([]);
   let flagForVideoDrag = false;
   let flagForGroupDrag = false;
-  let i;
   let motionVideoElement = document.createElement("video");
   const motionVideoRef = useRef(motionVideoElement);
   motionVideoElement.setAttribute("ref", motionVideoRef);
+
+  // Keep refs in sync with latest state.
+  useEffect(() => {
+    gridRef.current = grid;
+  }, [grid]);
+
+  useEffect(() => {
+    layoutRef.current = layout;
+    layout1Ref.current = layout1;
+    layout2Ref.current = layout2;
+  }, [layout, layout1, layout2]);
+
+  useEffect(() => {
+    cameraAccessListRef.current = cameraAccessList || [];
+  }, [cameraAccessList]);
   function handleRotateModal() {
     setShowRotateModal(true);
   }
@@ -1282,32 +1307,30 @@ export default function LLLive() {
   // });
 
   useEffect(() => {
-    // console.log(groups)
-    // console.log("heehaw")
-    // for (let group of groups)
-    //   console.log(group)
-    function handleTimer() {
-      i = 0;
+    if (interval.current) {
+      clearInterval(interval.current);
+      interval.current = undefined;
+    }
+
+    // Reset rotation pointer only when rotation is turned on from off.
+    if (prevRotateRef.current === 0 && rotate > 0) {
+      rotateIndexRef.current = 0;
+    }
+    prevRotateRef.current = rotate;
+
+    if (rotate > 0) {
       interval.current = setInterval(() => {
         rotateCameras();
       }, rotate * 1000);
     }
 
-    if (rotate === 0 && interval.current) {
-      clearInterval(interval.current);
-    }
-    if (rotate != 0) {
-      handleTimer();
-    }
     return () => {
       if (interval.current) {
         clearInterval(interval.current);
+        interval.current = undefined;
       }
     };
-    // if(rotate){
-    //   setInterval(rotateCameras,50000)
-    // }
-  }, [rotate, grid, rotateList.current, cameraAccessList]);
+  }, [rotate]);
 
   useEffect(() => {
     getCamerasList();
@@ -2044,7 +2067,7 @@ export default function LLLive() {
 
             const accessibleDevices = (arr || []).filter((device) => {
               const name = device?.device_name;
-              return name && cameraAccessList.includes(name);
+              return name && (cameraAccessList.includes(name) || hasCameraPermission(name));
             });
 
             if (accessibleDevices.length === 0) {
@@ -2197,128 +2220,79 @@ export default function LLLive() {
   }
 
   async function rotateCameras() {
-    // let storeHLS = []
-    const gridValue = layout ? 12 : (layout1 ? 21 : (layout2 ? 14 : (grid + 1) * (grid + 1)));
-    let index = videoCount;
-    console.log("index of first rotate is  " + index);
-    index = (index + 1) % gridValue;
+    const gridValue = layoutRef.current
+      ? 12
+      : (layout1Ref.current ? 21 : (layout2Ref.current ? 14 : (gridRef.current + 1) * (gridRef.current + 1)));
 
-    // console.log("x-fired" + index)
-    // const setToUse = new Set()
-    // for (let i = 0; i < 36; i++) {
-    //   if (sessionStorage.getItem('hls-' + i)) {
-    //     setToUse.add(sessionStorage.getItem('hls-' + i))
-    //   }
-    // }
-    const allowed = new Set(cameraAccessList || []);
-    let rotating = (rotateList.current || []).filter((cam) => allowed.has(cam));
-    if (rotating.length === 0) {
-      rotating = (cameraList.current || []).filter((cam) => allowed.has(cam));
-    }
-    if (rotating.length === 0) {
+    const allowed = new Set(cameraAccessListRef.current || []);
+
+    const basePool = (rotateList.current && rotateList.current.length)
+      ? rotateList.current
+      : (cameraList.current || []);
+
+    const pool = Array.from(new Set(basePool))
+      .filter((cam) => cam && (allowed.has(cam) || hasCameraPermission(cam)));
+
+    if (pool.length === 0) {
       console.warn("No allowed cameras available for rotation");
       return;
     }
-    let count = 0;
-    let stop = i; // If i loops back to value of stop then break the loop
-    const length = rotating.length;
-    while (count < gridValue) {
-      //This will turn into an infinite loop if..
-      if (
-        document.fullscreenElement ===
-        document.getElementById("hls-" + parseInt(count))
-      ) {
-        console.log("inside fullscreen ahahahaha");
-        count = (count + 1) % ((grid + 1) * (grid + 1));
-        count++;
+
+    const start = (rotateIndexRef.current || 0) % pool.length;
+    let used = 0;
+
+    for (let count = 0; count < gridValue; count++) {
+      const el = document.getElementById("hls-" + parseInt(count));
+      if (!el) continue;
+
+      // If a tile is fullscreen, leave it unchanged.
+      if (document.fullscreenElement === el) {
         continue;
       }
+
+      const camName = pool[(start + used) % pool.length];
+      used++;
+
       sessionStorage.setItem(
         "hls-" + parseInt(count),
-        ports.current[rotating[i]] + rotating[i]
+        ports.current[camName] + camName
       );
       sessionStorage.setItem(
         "id-" + parseInt(count),
-        "(" + idmap.current[rotating[i]] + ")"
+        "(" + idmap.current[camName] + ")"
       );
-      console.log("x-entered " + rotating[i]);
-      // cameraSet.add(event.target.innerText)
-      document.getElementById("hls-" + parseInt(count)).controls = false;
 
-      if (videoLoaded.current[count]) {
-        videoRotateRef.current[
-          count
-        ].style.transform = `rotate(${0}deg) scale(${1})`;
-        sessionStorage.setItem(count + "-angle", 0);
-        sessionStorage.setItem(count + "-scale", 1);
-        // if (waitOrPlay.current[count] == 'l' && (Date.now() - checkWaitOrPlay.current[count]) <= 5000) {
-        //     console.log("returning from interval right now ")
-        //     return
-        // }
-        // removeVideo(videoCount)
-        const url = wsUrl + ports.current[rotating[i]] + rotating[i];
-        console.log("index of rotate is  " + count);
-        try {
+      el.controls = false;
+
+      if (videoRotateRef.current[count]) {
+        videoRotateRef.current[count].style.transform = `rotate(${0}deg) scale(${1})`;
+      }
+      sessionStorage.setItem(count + "-angle", 0);
+      sessionStorage.setItem(count + "-scale", 1);
+
+      const url = wsUrl + ports.current[camName] + camName;
+
+      try {
+        if (videoLoaded.current[count] && hlsArr.current[count]?.hls) {
           hlsArr.current[count].hls.unload();
           hlsArr.current[count].hls.detachMediaElement();
           hlsArr.current[count].hls.destroy();
-        } catch (e) {
-          console.log(e);
         }
-        // hlsArr.current[index].hls = new Hls(config)
-        // hlsArr.current[index].hls.loadSource(url)
-        await createHLS(
-          url,
-          document.getElementById("hls-" + parseInt(count)),
-          count
-        );
-        // hlsArr.current[index].hls.attachMedia(document.getElementById('hls-' + parseInt(index)))
-        // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
-        document.getElementById("cen-" + parseInt(count)).innerText =
-          rotating[i];
-        document.getElementById("id-" + parseInt(count)).innerText =
-          "(" + idmap.current[rotating[i]] + ")";
-        i = (i + 1) % length;
-        if (i == stop) return;
-        // index = (index + 1) % ((grid+1)*(grid+1))
-        // count = (count + 1) % ((grid + 1) * (grid + 1))
-      } else {
-        console.log("inside else ahahahaha");
-
-        videoLoaded.current[count] = true;
-        sessionStorage.setItem(
-          "hls-" + parseInt(count),
-          ports.current[rotating] + rotating[i]
-        );
-        sessionStorage.setItem(
-          "id-" + parseInt(count),
-          "(" + idmap.current[rotating] + ")"
-        );
-
-        // videoLoaded.current[videoCount]=true;
-        // const hls = new Hls(config)
-        const video = document.getElementById("hls-" + parseInt(count));
-        const center = document.getElementById("cen-" + parseInt(count));
-        document.getElementById("id-" + parseInt(count)).innerText = "(" + idmap.current[rotating[i]] + ")"
-        center.innerText = rotating[i];
-        // console.log("text = " + document.getElementById('cen-' + parseInt(videoCount)).innerText)
-
-        // console.log("video id = " + 'hls-' + parseInt(index))
-        const url = wsUrl + ports.current[rotating[i]] + rotating[i];
-        await createHLS(url, video, count);
-        i = (i + 1) % length;
-        if (i == stop) return;
-        // index = (index + 1) % ((grid+1)*(grid+1))
-        // count = (count + 1) % ((grid + 1) * (grid + 1))
+      } catch (e) {
+        console.log(e);
       }
-      count++;
+
+      videoLoaded.current[count] = true;
+      createHLS(url, el, count);
+
+      const center = document.getElementById("cen-" + parseInt(count));
+      const idEl = document.getElementById("id-" + parseInt(count));
+      if (center) center.innerText = camName;
+      if (idEl) idEl.innerText = "(" + idmap.current[camName] + ")";
     }
-    // setToUse.clear()
 
-    // setCameraSet(()=>new Set)
-    setVideoCount(index);
-
-    // setCameraSet((prev)=>new Set(prev).add(item))
+    // Advance by the number of tiles we actually updated so the next tick shows a new batch.
+    rotateIndexRef.current = (start + Math.max(1, used)) % pool.length;
   }
 
   function reloadAll() {
@@ -2344,7 +2318,7 @@ export default function LLLive() {
     const arr = group.all_cameras || group.camera_groups || [];
     const accessibleDevices = arr.filter((device) => {
       const name = device?.device_name;
-      return name && cameraAccessList.includes(name);
+      return name && (cameraAccessList.includes(name) || hasCameraPermission(name));
     });
 
     if (accessibleDevices.length === 0) {
@@ -2524,7 +2498,7 @@ export default function LLLive() {
   let downTime;
   let mousedown = false;
   function continuePtzUpLeft() {
-    if (blockPtzIfLocked(currentCam.current)) return;
+    // if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2542,7 +2516,7 @@ export default function LLLive() {
 
 
   function continuePtzUp() {
-    if (blockPtzIfLocked(currentCam.current)) return;
+    // if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2561,7 +2535,7 @@ export default function LLLive() {
   }
 
   function continuePtzUpRight() {
-    if (blockPtzIfLocked(currentCam.current)) return;
+    // if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2577,7 +2551,7 @@ export default function LLLive() {
 
   }
   function continuePtzLeft() {
-    if (blockPtzIfLocked(currentCam.current)) return;
+    // if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2593,7 +2567,7 @@ export default function LLLive() {
 
   }
   function continuePtzRight() {
-    if (blockPtzIfLocked(currentCam.current)) return;
+    // if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2609,7 +2583,7 @@ export default function LLLive() {
 
   }
   function continuePtzDownLeft() {
-    if (blockPtzIfLocked(currentCam.current)) return;
+    // if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2625,7 +2599,7 @@ export default function LLLive() {
 
   }
   function continuePtzDownRight() {
-    if (blockPtzIfLocked(currentCam.current)) return;
+    // if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2641,7 +2615,7 @@ export default function LLLive() {
 
   }
   function continuePtzDown() {
-    if (blockPtzIfLocked(currentCam.current)) return;
+    // if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2658,7 +2632,7 @@ export default function LLLive() {
   }
 
   function continuePtzZoomIn() {
-    if (blockPtzIfLocked(currentCam.current)) return;
+    // if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2674,7 +2648,7 @@ export default function LLLive() {
   }
 
   function continuePtzZoomOut() {
-    if (blockPtzIfLocked(currentCam.current)) return;
+    // if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2708,10 +2682,10 @@ export default function LLLive() {
   }
   function ptzStop() {
     const camName = currentCam.current;
-    if (blockPtzIfLocked(camName)) {
-      mousedown = false;
-      return;
-    }
+    // if (blockPtzIfLocked(camName)) {
+    //   mousedown = false;
+    //   return;
+    // }
     const upTime = Date.now();
     if (upTime - downTime > 250) {
       sendPtzCommand("stop");
@@ -2733,7 +2707,7 @@ export default function LLLive() {
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
     if (!camCfg) return;
-    if (blockPtzIfLocked(camName)) return;
+    // if (blockPtzIfLocked(camName)) return;
 
     const url = `${api_node}vidSource/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}`;
 
@@ -3076,7 +3050,7 @@ export default function LLLive() {
     console.log("coordinates are " + relativeX + " and " + relativeY)
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
-    if (camCfg && !blockPtzIfLocked(camName)) {
+    if (camCfg /* && !blockPtzIfLocked(camName) */) {
       const url = `${api_node}clickToMove/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${relativeX}/${relativeY}`;
       withPtzAccess(camName, () => {
         axios
@@ -3149,7 +3123,7 @@ export default function LLLive() {
     const relativeY = ((centerY - clickY) * 2) / rect.height;
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
-    if (camCfg && !blockPtzIfLocked(camName))
+    if (camCfg /* && !blockPtzIfLocked(camName) */)
       withPtzAccess(camName, () => {
         axios
           .get(
@@ -3219,7 +3193,7 @@ export default function LLLive() {
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
     if (!camCfg) return;
-    if (blockPtzIfLocked(camName)) return;
+    // if (blockPtzIfLocked(camName)) return;
 
     withPtzAccess(camName, () => {
       axios.post(api_node +
@@ -3991,7 +3965,7 @@ export default function LLLive() {
                   <ul className="pl-4 mt-1 space-y-1">
                     {(group.camera_groups || group.all_cameras)?.map((device, deviceIndex) => {
                       if (device.device_name) {
-                        const hasAccess = cameraAccessList.includes(device.device_name);
+                        const hasAccess = cameraAccessList.includes(device.device_name) || hasCameraPermission(device.device_name, 'view');
                         return (
                           <li
                             key={device.device_name || deviceIndex}

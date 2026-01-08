@@ -82,13 +82,15 @@ export const PermissionProvider = ({ children }) => {
 
     // Check if user has permission for a specific camera and activity
     // activityType: 'view', 'ptz', 'export' etc.
-    const hasCameraPermission = useCallback((cameraName, activityType) => {
+    const hasCameraPermission = useCallback((cameraName, activityType = "view") => {
         if (!cameraName) return false;
         const camName = cameraName.toString().trim();
 
+        const role = normalizeRole(localStorage.getItem("role"));
+
         // Check permanent camera access list first
         const cameraAccessList = getCameraAccess();
-        if (cameraAccessList.includes(camName)) {
+        if (cameraAccessList.includes(camName) || role === "admin") {
             return true;
         }
 

@@ -202,7 +202,7 @@ export default function AlternateNav() {
         <div className="text-center flex-grow">
           {/* <span className="hidden xs:block text-white font-bold text-sm sm:text-base md:text-lg lg:text-xl xl:text-xl"> */}
           <span className="titleHeading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
-            Medusa Analytics Platform
+            Video Analytics and Management System
           </span>
         </div>
 

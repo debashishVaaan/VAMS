@@ -179,6 +179,37 @@ function normalizeUrl(url) {
     return s;
 }
 
+function joinBaseAndPath(base, path) {
+    const b = String(base || "");
+    const p = String(path || "");
+    if (!b) return p.replace(/^\/+/, "");
+    if (!p) return b;
+    const needsSlash = !b.endsWith("/") && !p.startsWith("/");
+    return `${b}${needsSlash ? "/" : ""}${p.replace(/^\/+/, "")}`;
+}
+
+function toProxyUrl(rawUrl, proxyName) {
+    const s = normalizeUrl(rawUrl);
+    if (!s) return "";
+
+    // If already pointed at this API (including already proxied), keep as-is.
+    if (API_BASE && s.startsWith(API_BASE)) return s;
+
+    const proxy = String(proxyName || "").replace(/\/+$/, "");
+    const proxyPrefix = proxy ? `${proxy}/` : "";
+
+    // Absolute URL: keep only pathname (plus query/hash) and prepend proxy.
+    try {
+        const u = new URL(s);
+        const path = `${u.pathname}${u.search || ""}${u.hash || ""}`.replace(/^\/+/, "");
+        return joinBaseAndPath(API_BASE, `${proxyPrefix}${path}`);
+    } catch {
+        // Relative path (or non-URL string): strip leading slash and prepend proxy.
+        const rel = s.replace(/^\/+/, "");
+        return joinBaseAndPath(API_BASE, `${proxyPrefix}${rel}`);
+    }
+}
+
 function csvEscape(value) {
     const s = value == null ? "" : String(value);
     return `"${s.replaceAll('"', '""')}"`;
@@ -537,9 +568,10 @@ export default function Events() {
             const rawTs = item.EventDate || item.timestamp || item.eventDate;
             const epoch = parseTimestampToEpoch(rawTs);
             const imageCandidates = safeJsonArray(item.EventImageUrl);
-            const imageUrl = normalizeUrl(item.PlateImageURL || imageCandidates[0] || "");
+            const imageUrl = toProxyUrl(item.PlateImageURL || imageCandidates[0] || "", "proxyvids");
             const cam =
                 item.CamIP ||
+                item.CamIp ||
                 item.CameraIP ||
                 item.cameraIp ||
                 item.camera_ip ||
@@ -551,7 +583,7 @@ export default function Events() {
                 timestampDisplay: Number.isFinite(epoch) ? toDisplayTimestamp(epoch) : String(rawTs || ""),
                 eventValue: item.EventValue || "",
                 imageUrl,
-                videoUrl: normalizeUrl(item.EventUrl || ""),
+                videoUrl: toProxyUrl(item.EventUrl || "", "proxyvids"),
                 source: "VIDS",
                 cameraIp: cam || "",
             };
@@ -572,8 +604,8 @@ export default function Events() {
                 timestampEpoch: epoch,
                 timestampDisplay: Number.isFinite(epoch) ? toDisplayTimestamp(epoch) : String(rawTs || ""),
                 eventValue: "Motion",
-                imageUrl: normalizeUrl(item.image_url || ""),
-                videoUrl: normalizeUrl(item.full_video_url || item.short_video_url || ""),
+                imageUrl: toProxyUrl(item.image_url || "", "proxymotion"),
+                videoUrl: toProxyUrl(item.full_video_url || item.short_video_url || "", "proxymotion"),
                 source: "Motion",
                 cameraIp: item.camera_ip || "",
             };
@@ -615,8 +647,8 @@ export default function Events() {
                 timestampEpoch: epoch,
                 timestampDisplay: Number.isFinite(epoch) ? toDisplayTimestamp(epoch) : String(rawTs || ""),
                 eventValue: item.violationType || "Speed Violation",
-                imageUrl: normalizeUrl(imageCandidates[0] || ""),
-                videoUrl: normalizeUrl(item.video || ""),
+                imageUrl: toProxyUrl(imageCandidates[0] || "", "proxysvds"),
+                videoUrl: toProxyUrl(item.video || "", "proxysvds"),
                 source: "Speed Violation",
                 cameraIp: item.cameraIp || item.camera_ip || item.CamIP || item.CameraIP || "",
                 speedNumber: Number.isFinite(Number(item.speed)) ? Number(item.speed) : null,
@@ -746,7 +778,7 @@ export default function Events() {
             <header className={`${isDarkMode ? "bg-gray-900" : "bg-white"} shadow`}>
                 <div className="max-full mx-auto py-1 px-5">
                     <h1 className={`text-xl font-bold ${isDarkMode ? "text-gray-100" : "text-gray-900"}`}>
-                        Unified Event Viewer
+                        Event Viewer
                     </h1>
                 </div>
             </header>
@@ -987,7 +1019,9 @@ export default function Events() {
                                     No events found.
                                 </div>
                             ) : (
-                                <table className="vids-page-fl-table">
+                                <table
+                                    className={`vids-page-fl-table events-table ${isDarkMode ? "text-gray-100" : "text-gray-800"}`}
+                                >
                                     <thead>
                                         <tr>
                                             <th>ID</th>

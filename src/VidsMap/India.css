@@ -300,7 +300,17 @@ body,
     left: 0;
     top: 0;
     transform: translate(-50%, -50%);
+    transform-origin: center;
+    will-change: transform;
     cursor: pointer;
+}
+
+/* Inner is what gets scaled so the anchor stays fixed */
+.video-marker-inner {
+    transform: scale(var(--marker-scale, 1));
+    transform-origin: center;
+    will-change: transform;
+    transition: transform 0.08s linear;
     border-radius: 8px;
     overflow: hidden;
     border: 2px solid #fff;
@@ -308,12 +318,12 @@ body,
     background: #000;
 }
 
-.video-marker.thumbnail {
+.video-marker-inner.thumbnail {
     width: 120px;
     height: 80px;
 }
 
-.video-marker.expanded {
+.video-marker-inner.expanded {
     width: 280px;
     height: 180px;
     z-index: 100;
@@ -322,7 +332,7 @@ body,
 }
 
 /* Blue triangle pointer at bottom */
-.video-marker::after {
+.video-marker-inner::after {
     content: '';
     position: absolute;
     bottom: -10px;
@@ -335,14 +345,14 @@ body,
     border-top: 10px solid #3b82f6;
 }
 
-.video-marker.expanded::after {
+.video-marker-inner.expanded::after {
     bottom: -12px;
     border-left: 12px solid transparent;
     border-right: 12px solid transparent;
     border-top: 12px solid #2ecc71;
 }
 
-.video-marker video {
+.video-marker-inner video {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -350,7 +360,7 @@ body,
     pointer-events: none;
 }
 
-.video-marker .marker-overlay {
+.video-marker-inner .marker-overlay {
     position: absolute;
     bottom: 0;
     left: 0;
@@ -363,7 +373,7 @@ body,
     pointer-events: none;
 }
 
-.video-marker .live-indicator {
+.video-marker-inner .live-indicator {
     width: 8px;
     height: 8px;
     background: #ef4444;
@@ -371,7 +381,7 @@ body,
     animation: pulse-live 1.5s ease-in-out infinite;
 }
 
-.video-marker .marker-label {
+.video-marker-inner .marker-label {
     color: #fff;
     font-size: 10px;
     font-weight: 500;
@@ -381,11 +391,11 @@ body,
     font-family: Inter, system-ui, -apple-system, sans-serif;
 }
 
-.video-marker.expanded .marker-label {
+.video-marker-inner.expanded .marker-label {
     font-size: 12px;
 }
 
-.video-marker .close-btn {
+.video-marker-inner .close-btn {
     position: absolute;
     top: 6px;
     right: 6px;
@@ -403,15 +413,15 @@ body,
     transition: background 0.2s ease;
 }
 
-.video-marker.expanded .close-btn {
+.video-marker-inner.expanded .close-btn {
     display: flex;
 }
 
-.video-marker .close-btn:hover {
+.video-marker-inner .close-btn:hover {
     background: rgba(239, 68, 68, 0.8);
 }
 
-.video-marker .loading-spinner {
+.video-marker-inner .loading-spinner {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -436,4 +446,54 @@ body,
 /* Mapbox marker container fix */
 .mapboxgl-marker {
     will-change: transform;
+}
+
+/* Simple camera markers (Map + Heatmap mode) */
+.camera-dot-marker {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    cursor: pointer;
+}
+
+.camera-dot-marker .camera-dot {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: rgba(59, 130, 246, 0.95);
+    border: 2px solid rgba(255, 255, 255, 0.95);
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.25);
+    transform: translate(-50%, -50%);
+}
+
+.camera-dot-marker .camera-dot-label {
+    position: absolute;
+    left: 10px;
+    top: -18px;
+    max-width: 200px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow: 0 6px 16px rgba(15, 23, 42, 0.15);
+    color: #0f172a;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0;
+    transform: translateY(2px);
+    transition: opacity 0.15s ease, transform 0.15s ease;
+    pointer-events: none;
+}
+
+.camera-dot-marker:hover .camera-dot-label {
+    opacity: 1;
+    transform: translateY(0);
 }

@@ -237,9 +237,14 @@ export default function Replay() {
 
     axios.get(url)
       .then((res) => {
+        const recordings = Array.isArray(res?.data)
+          ? res.data.filter(
+            (name) => typeof name === "string" && name.toLowerCase().endsWith(".mp4")
+          )
+          : [];
         const uniqueDates = [
           ...new Set(
-            res.data.map((filename) => {
+            recordings.map((filename) => {
               const datePart = filename.substring(0, 8);
               const day = datePart.substring(6, 8);
               const month = datePart.substring(4, 6);
@@ -254,7 +259,7 @@ export default function Replay() {
           return temp;
         });
 
-        const sorted = res.data.sort();
+        const sorted = recordings.sort();
         setFilteredList((vidsarr) => {
           let temp = [...vidsarr];
           temp[count] = sorted;
@@ -272,7 +277,12 @@ export default function Replay() {
       });
 
     axios.get(url2).then(res => {
-      const sorted = res.data.sort();
+      const archive = Array.isArray(res?.data)
+        ? res.data.filter(
+          (name) => typeof name === "string" && name.toLowerCase().endsWith(".mp4")
+        )
+        : [];
+      const sorted = archive.sort();
       setBookmarkList((vidsarr) => {
         let temp = [...vidsarr];
         temp[count] = sorted;
@@ -585,29 +595,14 @@ export default function Replay() {
         (videoName, index) => {
           return (
             <tr
-              className="!bg-gray-800 !text-gray-200 !hover:bg-gray-600 !py-2 !px-2"
+              className="!bg-gray-800 !text-gray-200 !hover:bg-gray-700/70"
               key={videoName}
             >
-              <td>
-                <div class="flex items-start justify-center">
-                  <div class="flex items-center">
-                    <input
-                      id={"check-" + index}
-                      onClick={(e) => {
-                        if (e.target.checked) set.current.add(videoName);
-                        else set.current.delete(videoName);
-                      }}
-                      type="checkbox"
-                      value={videoName}
-                      class="h-4 border z-90 rounded dark:bg-gray-700 border-gray-600 focus:ring-blue-600 ring-offset-gray-800 focus:ring-offset-gray-800"
-                    />
-                  </div>
-                </div>
-              </td>
               <td
                 onClick={() => {
                   startPlaying(convertVideoNameToDate(videoName));
                 }}
+                className="p-3 text-left font-medium whitespace-nowrap border-b border-gray-700"
               >
                 {videoName.split("T")[0].slice(6, 8) +
                   " " +
@@ -619,6 +614,7 @@ export default function Replay() {
                 onClick={() => {
                   startPlaying(convertVideoNameToDate(videoName));
                 }}
+                className="p-3 text-left text-gray-300 whitespace-nowrap border-b border-gray-700"
               >
                 {videoName.split("T")[1].slice(0, 2) +
                   ":" +
@@ -635,32 +631,18 @@ export default function Replay() {
         (videoName, index) => {
           return (
             <tr
-              className="!bg-gray-800 !text-gray-200 !hover:bg-gray-600 !py-2 !px-2"
+              className="!bg-gray-800 !text-gray-200 !hover:bg-gray-700/70"
               key={videoName}
             >
-              <td>
-                <div class="flex items-start justify-center">
-                  <div class="flex items-center">
-                    <input
-                      id={"check-" + index}
-                      onClick={(e) => {
-                        if (e.target.checked) set.current.add(videoName);
-                        else set.current.delete(videoName);
-                      }}
-                      type="checkbox"
-                      value={videoName}
-                      class="h-4 border z-90 rounded dark:bg-gray-700 border-gray-600 focus:ring-blue-600 ring-offset-gray-800 focus:ring-offset-gray-800"
-                    />
-                  </div>
-                </div>
-              </td>
               <td
                 onClick={() => playvideo(videoName, false, cameraName, currentCount)}
+                className="p-3 text-left font-medium whitespace-nowrap border-b border-gray-700"
               >
                 {videoName.split("_")[0]}
               </td>
               <td
                 onClick={() => playvideo(videoName, false, cameraName, currentCount)}
+                className="p-3 text-left text-gray-300 whitespace-nowrap border-b border-gray-700"
               >
                 {videoName.split("_")[1].slice(6, 8) +
                   "/" +
@@ -1125,7 +1107,7 @@ export default function Replay() {
       <div className="relative">
         <div
           style={{ padding: "2px 0" }}
-          className="fixed z-90 w-full bg-gray-800"
+          className="fixed z-90 w-full bg-gray-800 border-b border-gray-700"
         >
           <div className="flex z-90 justify-between w-full text-left bg-gray-800">
             <div>
@@ -1675,14 +1657,11 @@ export default function Replay() {
                             Clear
                         </button>
                     </div> */}
-          <table className="w-full border-collapse rounded-md shadow-md bg-gray-800 border-gray-700">
+          <table className="w-full border-collapse rounded-md shadow-md overflow-hidden bg-gray-800 border border-gray-700">
             <thead>
               {cameraName && (
-                <tr className={`!bg-gray-700 text-white border-b`}>
-                  <th className="!w-1/6 p-0 text-left font-semibold border-r border-gray-400 dark:border-gray-600">
-                    <input type="checkbox" name="" id="" />
-                  </th>
-                  <th className={(bookmarkFlag ? "!w-1/5 " : "!w-3/5 ") + "p-3 text-left font-semibold border-r border-gray-400 dark:border-gray-600"}>
+                <tr className={`!bg-gray-700 text-white border-b border-gray-600`}>
+                  <th className={(bookmarkFlag ? "!w-1/5 " : "!w-3/5 ") + "p-3 text-left font-semibold border-r border-gray-600"}>
                     {bookmarkFlag ? "Tag" : "Date"}
                   </th>
                   <th className={(bookmarkFlag ? "!w-4/5 " : "!w-2/5 ") + "p-3 text-left font-semibold"}>Time</th>
