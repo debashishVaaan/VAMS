@@ -7,6 +7,7 @@ export const PermissionProvider = ({ children }) => {
     const [permissions, setPermissions] = useState([]);
     const [stateKey, setStateKey] = useState(0); // Used to trigger re-renders for permission updates
     const [wsKey, setWsKey] = useState(0); // Used to trigger WebSocket reconnection
+    const [motionWsUrl, setMotionWsUrl] = useState(() => localStorage.getItem("motion") || "");
     const tempTimeouts = useRef({}); // for automatic revoke timers
     const wsRef = useRef(null);
     const listenersRef = useRef({}); // subscription callbacks for permission events
@@ -206,6 +207,9 @@ export const PermissionProvider = ({ children }) => {
         }
 
         const apiUrl = localStorage.getItem("api_node");
+        if (!apiUrl) {
+            return { granted: false, message: "Configuration not loaded yet. Please try again in a moment." };
+        }
         const durationMs = durationMinutes * 60 * 1000;
         console.log("requesting temporary camera permission for", moduleName, activityName, durationMinutes);
         // Try server-side request endpoint (implement on server to record + approve automatically or via admin)
@@ -390,12 +394,35 @@ export const PermissionProvider = ({ children }) => {
         return () => window.removeEventListener("storage", onStorage);
     }, []);
 
+    // Same-tab runtime config updates (ProtectedRoute dispatches this after loading all_configurations.json)
+    useEffect(() => {
+        const syncMotionUrl = () => {
+            const next = localStorage.getItem("motion") || "";
+            setMotionWsUrl(next);
+        };
+
+        const onConfigUpdated = () => {
+            syncMotionUrl();
+            // force websocket effect to re-run after config arrives
+            setWsKey((k) => k + 1);
+        };
+
+        window.addEventListener("app:config-updated", onConfigUpdated);
+
+        // Also do an initial sync in case config was already written.
+        syncMotionUrl();
+
+        return () => window.removeEventListener("app:config-updated", onConfigUpdated);
+    }, []);
+
     // websocket to receive permission grants/denies/revokes from server
     useEffect(() => {
-        const wsUrl = localStorage.getItem("motion");
-        if (!wsUrl) return;
-
-        const url = wsUrl;
+        const url = (motionWsUrl || "").toString().trim();
+        if (!url) {
+            // Config may not be loaded yet on first SPA navigation; retry shortly.
+            const retry = setTimeout(() => setWsKey((k) => k + 1), 500);
+            return () => clearTimeout(retry);
+        }
 
         const reconnectAttemptsRef = { current: 0 };
         const reconnectTimerRef = { current: null };
@@ -739,7 +766,7 @@ export const PermissionProvider = ({ children }) => {
             } catch (e) { }
             wsRef.current = null;
         };
-    }, [wsKey, grantTempPermission, respondToPermissionRequest, handlePtzCommand]);
+    }, [wsKey, motionWsUrl, grantTempPermission, respondToPermissionRequest, handlePtzCommand]);
 
     // Update permanent permissions (called e.g. after login)
     const updatePermissions = useCallback((permissionsData) => {

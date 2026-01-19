@@ -5,6 +5,7 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import "./India.css";
 import Mpegts from "mpegts.js";
 import LiveStreamPopup from "./LiveStreamPopup";
+import { usePermission } from "../PermissionContext";
 
 function India2() {
     const [apiUrl, setApiUrl] = useState(() => localStorage.getItem("api") || "");
@@ -13,12 +14,79 @@ function India2() {
     const mapRef = useRef(null);
     const markersRef = useRef(new Map()); // deviceId -> { marker, element, video, hls, expanded }
     const geojsonRef = useRef([]);
+    const equipmentsAllRef = useRef([]); // full equipments list from API (unfiltered)
+    const equipmentsKeyRef = useRef(""); // stable key for last applied filtered equipments
     const [activeLive, setActiveLive] = useState(null); // { url, title, deviceId }
 
     const [mode, setMode] = useState("live"); // live | heatmap
 
     const [equipments, setEquipments] = useState([]); // cameras (equipments/) used for markers + IP filter list
     const [equipmentsLoading, setEquipmentsLoading] = useState(false);
+
+    const { hasCameraPermission, getCameraAccess, onPermissionEvent } = usePermission() || {};
+    const [cameraAccessList, setCameraAccessList] = useState(() => (typeof getCameraAccess === "function" ? getCameraAccess() : []));
+
+    const sameStringSet = useCallback((a, b) => {
+        const aa = Array.isArray(a) ? a : [];
+        const bb = Array.isArray(b) ? b : [];
+
+        const sa = new Set(aa.map((x) => (x || "").toString().trim()).filter(Boolean));
+        const sb = new Set(bb.map((x) => (x || "").toString().trim()).filter(Boolean));
+        if (sa.size !== sb.size) return false;
+        for (const v of sa) {
+            if (!sb.has(v)) return false;
+        }
+        return true;
+    }, []);
+
+    // Refresh camera access list periodically and on focus (matches LLLlivestream behavior)
+    useEffect(() => {
+        if (typeof getCameraAccess !== "function") return;
+        const refreshAccess = () => {
+            const next = getCameraAccess();
+            setCameraAccessList((prev) => (sameStringSet(prev, next) ? prev : next));
+        };
+        refreshAccess();
+        window.addEventListener("focus", refreshAccess);
+        const interval = setInterval(refreshAccess, 5000);
+        return () => {
+            window.removeEventListener("focus", refreshAccess);
+            clearInterval(interval);
+        };
+    }, [getCameraAccess, sameStringSet]);
+
+    // Listen for permission grant/revoke events and refresh access list
+    useEffect(() => {
+        if (typeof onPermissionEvent !== "function") return;
+
+        const unsubscribe = onPermissionEvent((event) => {
+            try {
+                if (!event || event.type !== "PERMISSION_RESULT") return;
+                if (!event.module || !event.module.startsWith("camera:")) return;
+                if (event.activity && event.activity !== "view") return;
+                const username = localStorage.getItem("username");
+                if (event.targetUser && event.targetUser !== username) return;
+
+                const cameraName = event.module.slice(7);
+                setCameraAccessList((prev) => {
+                    const merged = new Set([...(typeof getCameraAccess === "function" ? getCameraAccess() : []), ...(prev || [])]);
+                    if (event.action === "grant") {
+                        merged.add(cameraName);
+                    } else if (event.action === "revoke") {
+                        merged.delete(cameraName);
+                    }
+                    const next = Array.from(merged);
+                    return sameStringSet(prev, next) ? prev : next;
+                });
+            } catch (err) {
+                console.error("permission event handling failed", err);
+            }
+        });
+
+        return () => {
+            if (typeof unsubscribe === "function") unsubscribe();
+        };
+    }, [onPermissionEvent, getCameraAccess, sameStringSet]);
 
     const eventTypeOptions = [
         { value: "All", label: "All" },
@@ -698,7 +766,10 @@ function India2() {
                 applyMarkerScale();
             }
 
-            if (count > 0) {
+            // Avoid repeatedly re-centering the user's view.
+            // Only auto-center once per map instance (first marker build).
+            if (count > 0 && !map.__didAutoCenterOnce) {
+                map.__didAutoCenterOnce = true;
                 const meanLat = totalLat / count;
                 const meanLng = totalLng / count;
                 map.flyTo({
@@ -949,6 +1020,42 @@ function India2() {
         }
     }, []);
 
+    const applyEquipmentPermissions = useCallback(
+        (list) => {
+            const arr = Array.isArray(list) ? list : [];
+            if (typeof hasCameraPermission !== "function") return arr;
+            return arr.filter((d) => {
+                const name = (d?.device_name || "").toString().trim();
+                if (!name) return false;
+                return hasCameraPermission(name, "view");
+            });
+        },
+        [hasCameraPermission]
+    );
+
+    const syncEquipments = useCallback(
+        (all) => {
+            const allowed = applyEquipmentPermissions(all);
+
+            // Skip updates if the filtered set didn't change (prevents periodic permission refresh from re-centering).
+            const key = allowed
+                .map((d) => String(d?.device_id ?? ""))
+                .filter((s) => s.length > 0)
+                .sort()
+                .join("|");
+            if (key === equipmentsKeyRef.current) {
+                return;
+            }
+            equipmentsKeyRef.current = key;
+
+            setEquipments(allowed);
+            geojsonRef.current = allowed;
+            const camerasGeo = buildCamerasGeojson(allowed);
+            setCamerasData(camerasGeo);
+        },
+        [applyEquipmentPermissions, buildCamerasGeojson, setCamerasData]
+    );
+
     const buildHeatmapGeojson = useCallback(
         (events, cameraByIp) => {
             const counts = new Map();
@@ -1006,21 +1113,26 @@ function India2() {
                 }))
                 .filter((d) => d.device_id !== "" && d.device_name);
 
-            setEquipments(normalized);
-            geojsonRef.current = normalized;
-
-            const camerasGeo = buildCamerasGeojson(normalized);
-            setCamerasData(camerasGeo);
+            equipmentsAllRef.current = normalized;
+            syncEquipments(normalized);
         } catch (e) {
             console.error("Failed to load equipments:", e);
             setEquipments([]);
             geojsonRef.current = [];
+            equipmentsAllRef.current = [];
 
             setCamerasData({ type: "FeatureCollection", features: [] });
         } finally {
             setEquipmentsLoading(false);
         }
-    }, [apiUrl, buildCamerasGeojson, setCamerasData]);
+    }, [apiUrl, setCamerasData, syncEquipments]);
+
+    // When permissions change, re-apply filtering to the last fetched equipments
+    useEffect(() => {
+        if (!equipmentsAllRef.current || equipmentsAllRef.current.length === 0) return;
+        syncEquipments(equipmentsAllRef.current);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [cameraAccessList]);
 
     const fetchHeatmapEvents = useCallback(async ({ overrideRange } = {}) => {
         const apiNode = apiNodeUrl || localStorage.getItem("api_node") || "";

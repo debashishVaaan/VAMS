@@ -38,6 +38,7 @@ import Events from "./VMS/Events";
 import Messidata from "./messidata";
 import { PermissionProvider } from "./PermissionContext";
 import { ToastContainer } from "react-toastify";
+import "react-toastify/dist/ReactToastify.css";
 import RoadCondition from "./RCM/RoadCondition"
 import India2 from "./VidsMap/India2";
 

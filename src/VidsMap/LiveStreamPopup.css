@@ -186,6 +186,20 @@
     outline: none;
 }
 
+.live-stream-tile-placeholder {
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.live-stream-tile-placeholder-text {
+    color: rgba(255, 255, 255, 0.72);
+    font-weight: 700;
+    letter-spacing: 2px;
+    font-size: 14px;
+}
+
 .live-stream-tile-error {
     position: absolute;
     left: 10px;

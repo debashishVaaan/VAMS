@@ -3,6 +3,20 @@ import Mpegts from "mpegts.js";
 import "../VidsMap/LiveStreamPopup.css";
 import { useEvents } from "../EventsContext";
 
+function isVideoLossType(type) {
+    const raw = String(type ?? "").trim().toLowerCase();
+    if (!raw) return false;
+    const normalized = raw
+        .replace(/[_\s]+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^[-]+|[-]+$/g, "");
+    return (
+        normalized === "video-loss" ||
+        normalized === "videoloss" ||
+        (normalized.includes("video") && normalized.includes("loss"))
+    );
+}
+
 function safeFilenamePart(value) {
     return (
         String(value ?? "")
@@ -270,6 +284,8 @@ function MotionTile({ wsUrl, config, tile }) {
     const [isRecording, setIsRecording] = useState(false);
     const [errorText, setErrorText] = useState("");
 
+    const isVideoLoss = isVideoLossType(tile?.type);
+
     const cleanupPlayer = useCallback(() => {
         try {
             const player = playerRef.current;
@@ -409,6 +425,11 @@ function MotionTile({ wsUrl, config, tile }) {
         const vid = videoElRef.current;
 
         cleanupPlayer();
+        // For video-loss events, explicitly show a black screen (no livestream player).
+        if (isVideoLoss) {
+            return;
+        }
+
         if (!vid || !wsUrl || !tile.streamPath) {
             return;
         }
@@ -451,7 +472,7 @@ function MotionTile({ wsUrl, config, tile }) {
             stopRecording();
             cleanupPlayer();
         };
-    }, [cleanupPlayer, config, stopRecording, tile.streamPath, wsUrl]);
+    }, [cleanupPlayer, config, isVideoLoss, stopRecording, tile.streamPath, wsUrl]);
 
     const eventLabel = String(tile.type || "motion").toUpperCase();
 
@@ -462,11 +483,11 @@ function MotionTile({ wsUrl, config, tile }) {
                     {eventLabel} · {tile.camName}
                 </div>
                 <div className="live-stream-tile-actions">
-                    <button className="live-stream-popup-btn compact" onClick={snapshot} type="button">
+                    <button className="live-stream-popup-btn compact" onClick={snapshot} type="button" disabled={isVideoLoss}>
                         Snapshot
                     </button>
                     {!isRecording ? (
-                        <button className="live-stream-popup-btn primary compact" onClick={startRecording} type="button">
+                        <button className="live-stream-popup-btn primary compact" onClick={startRecording} type="button" disabled={isVideoLoss}>
                             Record
                         </button>
                     ) : (
@@ -477,14 +498,20 @@ function MotionTile({ wsUrl, config, tile }) {
                 </div>
             </div>
             <div className="live-stream-tile-body">
-                <video
-                    ref={videoElRef}
-                    autoPlay
-                    muted
-                    playsInline
-                    controls={false}
-                    className="live-stream-tile-video"
-                ></video>
+                {isVideoLoss ? (
+                    <div className="live-stream-tile-video live-stream-tile-placeholder" role="img" aria-label="Video loss">
+                        <div className="live-stream-tile-placeholder-text">VIDEO LOSS</div>
+                    </div>
+                ) : (
+                    <video
+                        ref={videoElRef}
+                        autoPlay
+                        muted
+                        playsInline
+                        controls={false}
+                        className="live-stream-tile-video"
+                    ></video>
+                )}
                 {errorText ? <div className="live-stream-tile-error">{errorText}</div> : null}
             </div>
         </div>

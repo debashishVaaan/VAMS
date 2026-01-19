@@ -272,6 +272,20 @@ export default function LLLive() {
 
     // Camera flow
     const pendingCamera = permCameraRef.current;
+
+    // Surface request/grant feedback immediately (server may grant instantly, or accept a request for later approval)
+    try {
+      if (res?.granted) {
+        toast.success(res?.message || "Permission granted", { position: "top-right", autoClose: 4000 });
+      } else if (res?.message) {
+        toast.info(res.message, { position: "top-right", autoClose: 4000 });
+      } else if (res?.error) {
+        toast.error("Permission request failed", { position: "top-right", autoClose: 4000 });
+      }
+    } catch (e) {
+      // ignore toast errors
+    }
+
     if (res && res.granted) {
       try {
         permActionRef.current && permActionRef.current();
@@ -1276,7 +1290,7 @@ export default function LLLive() {
         document.getElementById("id-" + parseInt(i)).innerText = sessionStorage.getItem("id-" + i)
         const url = wsUrl + sessionStorage.getItem("hls-" + i);
         console.log("url is " + url);
-        await createHLS(url, video, i);
+        createHLS(url, video, i);
         const angle = sessionStorage.getItem(parseInt(i) + "-angle");
         const scale = sessionStorage.getItem(parseInt(i) + "-scale");
         console.log(angle + " " + scale);
@@ -1394,10 +1408,20 @@ export default function LLLive() {
         data.event = "motion"
       }
       const eventType = data.event ? data.event : "motion";
+
+      const isVideoLossEvent = (() => {
+        const raw = String(eventType || "").trim().toLowerCase();
+        const normalized = raw
+          .replace(/[_\s]+/g, "-")
+          .replace(/-+/g, "-")
+          .replace(/^[-]+|[-]+$/g, "");
+        return normalized === "video-loss" || normalized === "videoloss" || (normalized.includes("video") && normalized.includes("loss"));
+      })();
       const alarmForEvent = Array.isArray(alarmValue)
         ? alarmValue.find((a) => a && a.name == eventType)
         : null;
-      const popupEnabledForEvent = !!(alarmForEvent && alarmForEvent.enabled && alarmForEvent.popup);
+      // Temporarily disable popups for video-loss events.
+      const popupEnabledForEvent = !!(alarmForEvent && alarmForEvent.enabled && alarmForEvent.popup) && !isVideoLossEvent;
       console.log("websocket data is " + event.data);
       console.log('devce is ' + ports.current[data.device_name] + data.device_name)
       // localStorage.setItem("videoURL", data.device_name);
@@ -1427,7 +1451,7 @@ export default function LLLive() {
             if (alarm.sound) {
               alertAudio(alarm.name)
             }
-            if (alarm.popup) {
+            if (alarm.popup && !isVideoLossEvent) {
               localStorage.setItem("videoURL", data.device_name);
 
               handleMotion();
@@ -1906,7 +1930,7 @@ export default function LLLive() {
             hlsArr.current[vidc].hls.destroy();
             // hlsArr.current[vidc].hls = new Hls(config)
             // hlsArr.current[vidc].hls.loadSource(url)
-            await createHLS(
+            createHLS(
               url,
               document.getElementById("hls-" + parseInt(vidc)),
               vidc
@@ -1933,7 +1957,7 @@ export default function LLLive() {
 
         console.log("video id = " + "hls-" + parseInt(vidc));
         var url = wsUrl + ports.current[cameraName] + cameraName;
-        await createHLS(url, video, vidc);
+        createHLS(url, video, vidc);
         setVideoCount((vidc + 1) % ((grid + 1) * (grid + 1)));
       } else if (dragKind === "video") {
         const video1Id = ev.dataTransfer.getData("text");
@@ -2229,15 +2253,42 @@ export default function LLLive() {
 
         // if (maxElement > 99) setGrid(Math.max(grid, 14))
 
-        if (maxElement > 80) setGrid(Math.max(grid, 9));
-        else if (maxElement > 63) setGrid(Math.max(grid, 8));
-        else if (maxElement > 48) setGrid(Math.max(grid, 7));
-        else if (maxElement > 35) setGrid(Math.max(grid, 6));
-        else if (maxElement > 24) setGrid(Math.max(grid, 5));
-        else if (maxElement > 15) setGrid(Math.max(grid, 4));
-        else if (maxElement > 8) setGrid(Math.max(grid, 3));
-        else if (maxElement > 3) setGrid(Math.max(grid, 2));
-        else if (maxElement > 0) setGrid(Math.max(grid, 1));
+        if (maxElement > 80) {
+          setGrid(Math.max(grid, 9));
+          sessionStorage.setItem("grid", Math.max(grid, 9));
+        }
+        else if (maxElement > 63) {
+          setGrid(Math.max(grid, 8));
+          sessionStorage.setItem("grid", Math.max(grid, 8));
+        }
+        else if (maxElement > 48) {
+          setGrid(Math.max(grid, 7));
+          sessionStorage.setItem("grid", Math.max(grid, 7));
+        }
+        else if (maxElement > 35) {
+          setGrid(Math.max(grid, 6));
+          sessionStorage.setItem("grid", Math.max(grid, 6));
+        }
+        else if (maxElement > 24) {
+          setGrid(Math.max(grid, 5));
+          sessionStorage.setItem("grid", Math.max(grid, 5));
+        }
+        else if (maxElement > 15) {
+          setGrid(Math.max(grid, 4));
+          sessionStorage.setItem("grid", Math.max(grid, 4));
+        }
+        else if (maxElement > 8) {
+          setGrid(Math.max(grid, 3));
+          sessionStorage.setItem("grid", Math.max(grid, 3));
+        }
+        else if (maxElement > 3) {
+          setGrid(Math.max(grid, 2));
+          sessionStorage.setItem("grid", Math.max(grid, 2));
+        }
+        else if (maxElement > 0) {
+          setGrid(Math.max(grid, 1));
+          sessionStorage.setItem("grid", Math.max(grid, 1));
+        }
         // if ((grid + 1) * (grid + 1) <= count) setGrid(grid => grid + 1)
 
         setVideoCount(count);

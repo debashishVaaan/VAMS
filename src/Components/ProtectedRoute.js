@@ -9,7 +9,7 @@ const ProtectedRoute = (props) => {
   const navigate = useNavigate();
   const [isValidLiscense, setIsValidLiscense] = useState(false);
   const [permissions, setPermissions] = useState([]);
-  var fetchUrl = process.env.PUBLIC_URL + "all_configurations.json";
+  const fetchUrl = process.env.PUBLIC_URL + "all_configurations.json";
   // console.log("the address is "+ process.env.PUBLIC_URL)
 
   const geturl = useCallback(() => {
@@ -25,12 +25,24 @@ const ProtectedRoute = (props) => {
         localStorage.setItem("health", data.health);
         localStorage.setItem("api", data.api_ip_port);
         // localStorage.setItem("api", "http://192.168.0.165:8000/");
+
+        // Notify same-tab listeners (storage event won't fire in same tab)
+        try {
+          window.dispatchEvent(
+            new CustomEvent("app:config-updated", { detail: data })
+          );
+        } catch (e) {
+          // ignore
+        }
       })
       .catch((err) => {
         console.log(err);
       });
-  }, [isValidLiscense, isLoggedIn]);
-  geturl();
+  }, [fetchUrl]);
+
+  useEffect(() => {
+    geturl();
+  }, [geturl]);
 
   const checkValidLiscense = async () => {
     var url;
@@ -95,7 +107,7 @@ const ProtectedRoute = (props) => {
   useEffect(() => {
     checkUserToken();
     // checkValidLiscense();
-  }, [isLoggedIn, isValidLiscense]);
+  }, []);
   return (
     <React.Fragment>
       {
