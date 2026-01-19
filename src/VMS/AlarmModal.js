@@ -32,15 +32,13 @@ export default function AlarmModal(props) {
     const [logsError, setLogsError] = useState("");
     const didInitRangeRef = useRef(false);
 
-    const API_BASE = useMemo(() => localStorage.getItem("platform") || "", []);
-    const ENDPOINTS = useMemo(
-        () => ({
-            vids: `${API_BASE}/vids`,
-            motion: `${API_BASE}/motion_detection`,
-            videoLoss: `${API_BASE}/vams_video_loss`,
-        }),
-        [API_BASE]
-    );
+    const API_BASE = localStorage.getItem("api_node") || "";
+    const ENDPOINTS = {
+        vids: `${API_BASE}vids`,
+        motion: `${API_BASE}motion_detection`,
+        videoLoss: `${API_BASE}vams_video_loss`,
+        speed: `${API_BASE}csvds`,
+    };
 
     const MONTHS = useMemo(
         () => ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
@@ -55,6 +53,8 @@ export default function AlarmModal(props) {
     );
 
     const pad2 = (value) => String(value).padStart(2, "0");
+
+    const pad3 = (value) => String(value).padStart(3, "0");
 
     const toDisplayTimestamp = (epochMs) => {
         if (Number.isNaN(epochMs) || epochMs == null) return "";
@@ -141,8 +141,18 @@ export default function AlarmModal(props) {
     };
 
     const toApiFromTo = (date) => {
-        const epoch = date instanceof Date ? date.getTime() : Number.NaN;
-        return toDisplayTimestamp(epoch);
+        if (!(date instanceof Date)) return "";
+        if (Number.isNaN(date.getTime())) return "";
+
+        // Match Events.js API date format.
+        const yyyy = date.getFullYear();
+        const mm = pad2(date.getMonth() + 1);
+        const dd = pad2(date.getDate());
+        const hh = pad2(date.getHours());
+        const mi = pad2(date.getMinutes());
+        const ss = pad2(date.getSeconds());
+        const ms = pad3(date.getMilliseconds());
+        return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}.${ms}`;
     };
 
     const formatDateForPdf = (date) => {
@@ -855,7 +865,7 @@ export default function AlarmModal(props) {
                                             <td className="p-2"><input type="checkbox" checked={selectedLogIds.has(l.id)} onChange={() => toggleLogSelection(l.id)} /></td>
                                             <td className="p-2">{(() => {
                                                 const epoch = l.timestampEpoch ?? parseTimestampToEpoch(l.timestamp);
-                                                return Number.isFinite(epoch) ? new Date(epoch).toLocaleString() : '';
+                                                return Number.isFinite(epoch) ? toDisplayTimestamp(epoch) : '';
                                             })()}</td>
                                             <td className="p-2">{l.deviceName || l.deviceId}</td>
                                             <td className="p-2">{l.type}</td>

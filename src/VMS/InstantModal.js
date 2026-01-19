@@ -1,9 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
 import Hls from "hls.js";
 import axios from "axios";
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCamera, faRecordVinyl } from '@fortawesome/free-solid-svg-icons';
 import SnapModal from "./SnapModal";
+import "../VidsMap/LiveStreamPopup.css";
 
 export default function InstantModal(props) {
     const apiUrl = localStorage.getItem('api_node');
@@ -167,8 +166,8 @@ export default function InstantModal(props) {
 
     function startRecording() {
         if (!record.current) {
-            document.getElementById('recordVinyl').classList.toggle('text-red-500');
             record.current = true;
+            setRecording(true);
             let time = new Date();
             time = time.toISOString().replaceAll("/", '').replaceAll('T', '').replaceAll(',', '').replaceAll(' ', '').replaceAll(':', '');
             time = time.substring(0, 16).replaceAll('-', '');
@@ -180,6 +179,10 @@ export default function InstantModal(props) {
             const mediaRecorder = new MediaRecorder(stream, options);
             media.current = mediaRecorder;
             mediaRecorder.ondataavailable = handleDataAvailable;
+            mediaRecorder.onstop = () => {
+                record.current = false;
+                setRecording(false);
+            };
             mediaRecorder.start();
 
             function handleDataAvailable(e) {
@@ -212,9 +215,25 @@ export default function InstantModal(props) {
                 window.URL.revokeObjectURL(url);
             }
         } else {
-            document.getElementById('recordVinyl').classList.toggle('text-red-500');
             record.current = false;
+            try {
+                media.current.stop();
+            } catch (e) {
+                setRecording(false);
+            }
+        }
+    }
+
+    function stopRecording() {
+        if (!record.current) {
+            setRecording(false);
+            return;
+        }
+        record.current = false;
+        try {
             media.current.stop();
+        } catch (e) {
+            setRecording(false);
         }
     }
 
@@ -242,6 +261,17 @@ export default function InstantModal(props) {
             hlsRef.current.destroy();
             hlsRef.current = null;
         }
+
+        try {
+            if (media.current && media.current.state !== "inactive") {
+                media.current.stop();
+            }
+        } catch (e) {
+            // ignore
+        } finally {
+            record.current = false;
+            setRecording(false);
+        }
         props.onClose();
     }
 
@@ -251,28 +281,41 @@ export default function InstantModal(props) {
 
     return (
         <>
-            <div className="motion-detection-modal">
-                <div className="instant-replay-modal-content">
-                    <div className="flex justify-between">
-                        <div>
-                            <button className="cursor-pointer ml-1 mt-1 text-md" onClick={snapshot}>
-                                <FontAwesomeIcon className='mr-2' icon={faCamera} />
-                            </button>
-                            <button id="recordVinyl" onClick={startRecording}>
-                                <FontAwesomeIcon className='cursor-pointer mr-2' icon={faRecordVinyl} />
-                            </button>
-                        </div>
-                        <div>
+            <div className="live-stream-popup" role="dialog" aria-modal="true">
+                <div className="live-stream-popup-shell">
+                    <div className="live-stream-popup-header">
+                        <div className="live-stream-popup-title" title={`Instant Replay ${instantCamera || ""}`}
+                        >
                             Instant Replay {instantCamera}
                         </div>
-                        <div>
-                            <button className="instant-modal-button" onClick={handleClose}>
-                                X
+                        <div className="live-stream-popup-actions">
+                            <button className="live-stream-popup-btn" onClick={snapshot} type="button">
+                                Snapshot
+                            </button>
+                            {!recording ? (
+                                <button className="live-stream-popup-btn primary" onClick={startRecording} type="button">
+                                    Record
+                                </button>
+                            ) : (
+                                <button className="live-stream-popup-btn danger" onClick={stopRecording} type="button">
+                                    Stop
+                                </button>
+                            )}
+                            <button className="live-stream-popup-btn" onClick={handleClose} type="button">
+                                Close
                             </button>
                         </div>
                     </div>
-                    <div className="modal-body mt-5 pb-5">
-                        <video autoPlay muted controls id="instant-replay-video" className="vid"></video>
+
+                    <div className="live-stream-popup-body">
+                        <video
+                            autoPlay
+                            muted
+                            controls
+                            playsInline
+                            id="instant-replay-video"
+                            className="live-stream-popup-video"
+                        ></video>
                     </div>
                 </div>
             </div>

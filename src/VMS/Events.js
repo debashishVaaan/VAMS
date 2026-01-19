@@ -41,6 +41,12 @@ function pad3(value) {
     return String(value).padStart(3, "0");
 }
 
+function toTimeHHMM(date) {
+    if (!(date instanceof Date)) return "";
+    if (Number.isNaN(date.getTime())) return "";
+    return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
 function toDisplayTimestamp(epochMs) {
     if (Number.isNaN(epochMs) || epochMs == null) return "";
     const d = new Date(epochMs);
@@ -293,9 +299,27 @@ export default function Events() {
 
     const [mediaModal, setMediaModal] = useState({ open: false, kind: "image", url: "" });
 
+    const [exportModal, setExportModal] = useState({ open: false, row: null });
+    const [exportPreMinutes, setExportPreMinutes] = useState(1);
+    const [exportPostMinutes, setExportPostMinutes] = useState(1);
+    const [exporting, setExporting] = useState(false);
+
     const closeMediaModal = () => setMediaModal({ open: false, kind: "image", url: "" });
     const openImageModal = (url) => setMediaModal({ open: true, kind: "image", url: String(url || "") });
     const openVideoModal = (url) => setMediaModal({ open: true, kind: "video", url: String(url || "") });
+
+    const closeExportModal = () => {
+        if (exporting) return;
+        setExportModal({ open: false, row: null });
+        setExportPreMinutes(1);
+        setExportPostMinutes(1);
+    };
+
+    const openExportModal = (row) => {
+        setExportModal({ open: true, row: row || null });
+        setExportPreMinutes(1);
+        setExportPostMinutes(1);
+    };
 
     const normalizedEventTypes = useMemo(() => {
         if (!selectedEventTypes || selectedEventTypes.length === 0) return ["All"];
@@ -332,6 +356,128 @@ export default function Events() {
         document.addEventListener("keydown", onKeyDown);
         return () => document.removeEventListener("keydown", onKeyDown);
     }, [mediaModal.open]);
+
+    useEffect(() => {
+        if (!exportModal.open) return;
+        const onKeyDown = (e) => {
+            if (e.key === "Escape") closeExportModal();
+        };
+        document.addEventListener("keydown", onKeyDown);
+        return () => document.removeEventListener("keydown", onKeyDown);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [exportModal.open, exporting]);
+
+    const equipmentNameByIp = useMemo(() => {
+        const map = new Map();
+        for (const e of equipments) {
+            if (!e?.ip_address) continue;
+            const ip = String(e.ip_address).trim();
+            if (!ip) continue;
+            map.set(ip, String(e.device_name || "").trim());
+        }
+        return map;
+    }, [equipments]);
+
+    const resolveDeviceNameForCameraIp = (cameraIpRaw) => {
+        const cam = String(cameraIpRaw || "").trim();
+        if (!cam) return "";
+
+        // Exact match first.
+        if (equipmentNameByIp.has(cam)) return equipmentNameByIp.get(cam) || "";
+
+        // Many feeds include additional text/ports; try substring match.
+        for (const [ip, name] of equipmentNameByIp.entries()) {
+            if (ip && cam.includes(ip)) return name || "";
+        }
+        return "";
+    };
+
+    const resolveDownloadUrl = (apiBase, maybePath) => {
+        const s = String(maybePath || "").trim();
+        if (!s) return "";
+        if (/^https?:\/\//i.test(s)) return s;
+        return joinBaseAndPath(apiBase, s);
+    };
+
+    const startExportForEvent = async () => {
+        const r = exportModal.row;
+        if (!r) return;
+
+        const epoch = Number(r.timestampEpoch);
+        if (!Number.isFinite(epoch)) {
+            window.alert("Invalid event timestamp");
+            return;
+        }
+
+        const cameraName = resolveDeviceNameForCameraIp(r.cameraIp);
+        if (!cameraName) {
+            window.alert("Unable to resolve device name for this camera.");
+            return;
+        }
+
+        const preMin = clampInt(exportPreMinutes, 1, 5);
+        const postMin = clampInt(exportPostMinutes, 1, 5);
+
+        const eventDate = new Date(epoch);
+        const startDateTime = new Date(epoch - preMin * 60 * 1000);
+        const endDateTime = new Date(epoch + postMin * 60 * 1000);
+
+        // Replay exportVideo contract is date + start/end times (HH:mm) for that date.
+        // Keep it simple: reject cross-day ranges.
+        if (
+            startDateTime.getFullYear() !== endDateTime.getFullYear() ||
+            startDateTime.getMonth() !== endDateTime.getMonth() ||
+            startDateTime.getDate() !== endDateTime.getDate()
+        ) {
+            window.alert("Export range crosses midnight. Please choose a smaller range.");
+            return;
+        }
+
+        const exportStart = toTimeHHMM(startDateTime);
+        const exportEnd = toTimeHHMM(endDateTime);
+        if (!exportStart || !exportEnd) {
+            window.alert("Failed to compute export time range");
+            return;
+        }
+
+        // Mimic Replay: date set to selected day at 06:00.
+        const date = new Date(eventDate);
+        date.setHours(6, 0, 0, 0);
+
+        const apiBase = localStorage.getItem("api_node") || API_BASE || "";
+        if (!apiBase) {
+            window.alert("API base (api_node) is not configured");
+            return;
+        }
+
+        const url = joinBaseAndPath(apiBase, "exportVideo/");
+        const data = {
+            date,
+            start: exportStart,
+            end: exportEnd,
+            camera: cameraName,
+        };
+
+        setExporting(true);
+        try {
+            const res = await axios.post(url, data);
+            const href = resolveDownloadUrl(apiBase, res?.data);
+            if (!href) throw new Error("Missing export URL in response");
+
+            const a = document.createElement("a");
+            a.href = href;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+
+            closeExportModal();
+        } catch (err) {
+            console.error(err);
+            window.alert(err?.response?.data?.message || "Export failed");
+        } finally {
+            setExporting(false);
+        }
+    };
 
     const fetchEquipments = async () => {
         const apiBase = localStorage.getItem("api") || "";
@@ -1030,6 +1176,7 @@ export default function Events() {
                                             <th>Camera IP</th>
                                             <th>Image</th>
                                             <th>Video</th>
+                                            <th>Export</th>
                                             <th>Source</th>
                                         </tr>
                                     </thead>
@@ -1064,6 +1211,20 @@ export default function Events() {
                                                             className={`${isDarkMode ? "text-blue-400" : "text-blue-600"} hover:underline`}
                                                         >
                                                             Watch
+                                                        </button>
+                                                    ) : (
+                                                        ""
+                                                    )}
+                                                </td>
+                                                <td className="text-center">
+                                                    {Number.isFinite(Number(r.timestampEpoch)) &&
+                                                        ["vids", "motion"].includes(String(r.source || "").toLowerCase()) ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openExportModal(r)}
+                                                            className={`${isDarkMode ? "text-blue-400" : "text-blue-600"} hover:underline`}
+                                                        >
+                                                            Export
                                                         </button>
                                                     ) : (
                                                         ""
@@ -1151,6 +1312,102 @@ export default function Events() {
                                     allowFullScreen
                                 />
                             )}
+                        </div>
+                    </div>
+                </div>
+            ) : null}
+
+            {exportModal.open ? (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center px-4"
+                    role="dialog"
+                    aria-modal="true"
+                    onMouseDown={(e) => {
+                        if (e.target === e.currentTarget) closeExportModal();
+                    }}
+                >
+                    <div className="absolute inset-0 bg-black/50" />
+                    <div
+                        className={`relative w-full max-w-lg rounded-lg shadow-lg overflow-hidden ${isDarkMode ? "bg-gray-900" : "bg-white"}`}
+                    >
+                        <div
+                            className={`flex items-center justify-between px-4 py-2 border-b ${isDarkMode ? "border-gray-700" : "border-gray-200"}`}
+                        >
+                            <div className={`text-sm font-semibold ${isDarkMode ? "text-gray-100" : "text-gray-800"}`}>
+                                Export Video
+                            </div>
+                            <button
+                                type="button"
+                                onClick={closeExportModal}
+                                className={`${isDarkMode ? "text-gray-300 hover:text-white" : "text-gray-600 hover:text-gray-900"} px-2 py-1 ${exporting ? "opacity-50 cursor-not-allowed" : ""}`}
+                                aria-label="Close"
+                                disabled={exporting}
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <div className="px-4 py-4">
+                            <div className={`text-sm mb-3 ${isDarkMode ? "text-gray-200" : "text-gray-700"}`}>
+                                Timestamp: <span className="font-semibold">{exportModal.row?.timestampDisplay || ""}</span>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className={`block text-sm mb-1 ${isDarkMode ? "text-gray-200" : "text-gray-700"}`}>
+                                        Pre Record (minutes)
+                                    </label>
+                                    <select
+                                        value={exportPreMinutes}
+                                        onChange={(e) => setExportPreMinutes(clampInt(e.target.value, 1, 5))}
+                                        disabled={exporting}
+                                        className={`w-full border rounded px-2 py-1 text-sm ${isDarkMode ? "border-gray-700 bg-gray-800 text-gray-100" : "border-gray-300 bg-white text-gray-900"}`}
+                                    >
+                                        {[1, 2, 3, 4, 5].map((m) => (
+                                            <option key={m} value={m}>
+                                                {m} min
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className={`block text-sm mb-1 ${isDarkMode ? "text-gray-200" : "text-gray-700"}`}>
+                                        Post Record (minutes)
+                                    </label>
+                                    <select
+                                        value={exportPostMinutes}
+                                        onChange={(e) => setExportPostMinutes(clampInt(e.target.value, 1, 5))}
+                                        disabled={exporting}
+                                        className={`w-full border rounded px-2 py-1 text-sm ${isDarkMode ? "border-gray-700 bg-gray-800 text-gray-100" : "border-gray-300 bg-white text-gray-900"}`}
+                                    >
+                                        {[1, 2, 3, 4, 5].map((m) => (
+                                            <option key={m} value={m}>
+                                                {m} min
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div className="mt-4 flex justify-end gap-2">
+                                <button
+                                    type="button"
+                                    onClick={closeExportModal}
+                                    disabled={exporting}
+                                    className={`add-camera-button ${exporting ? "opacity-60 cursor-not-allowed" : ""}`}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={startExportForEvent}
+                                    disabled={exporting}
+                                    className={`add-camera-button ${exporting ? "opacity-60 cursor-not-allowed" : ""}`}
+                                >
+                                    {exporting ? "Exporting..." : "Export"}
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>

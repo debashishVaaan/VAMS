@@ -323,7 +323,7 @@ export default function LLLive() {
       const key = cameraName || "unknown";
       const lastShown = lastPtzToastRef.current[key] || 0;
       if (Date.now() - lastShown > 1500) {
-        const roleLabel = status.lockRole ? `${status.lockRole}` : "a higher role";
+        const roleLabel = status.lockRole ? `a ${status.lockRole}` : "a higher role";
         toast.warn(`PTZ locked by ${roleLabel}${seconds ? ` (${seconds}s)` : ""}`);
         lastPtzToastRef.current[key] = Date.now();
       }
@@ -334,7 +334,7 @@ export default function LLLive() {
 
   const withPtzAccess = (camName, action) => {
     if (!camName) return;
-    // if (blockPtzIfLocked(camName)) return;
+    if (blockPtzIfLocked(camName)) return;
     ensureCameraPermission(camName, "ptz", action);
   };
 
@@ -342,7 +342,7 @@ export default function LLLive() {
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
     if (!camCfg) return;
-    // if (blockPtzIfLocked(camName)) return;
+    if (blockPtzIfLocked(camName)) return;
 
     const url =
       typeof commandPathOrBuilder === "function"
@@ -600,8 +600,8 @@ export default function LLLive() {
   const [startStopRecording, setStartStopRecording] = useState(new Array(226).fill(true));
 
   var videoLoaded = useRef([]);
-  let flagForVideoDrag = false;
-  let flagForGroupDrag = false;
+  // Persist drag kind across re-renders (drag may last while state updates happen)
+  const dragKindRef = useRef(null); // 'camera' | 'group' | 'video'
   let motionVideoElement = document.createElement("video");
   const motionVideoRef = useRef(motionVideoElement);
   motionVideoElement.setAttribute("ref", motionVideoRef);
@@ -645,9 +645,11 @@ export default function LLLive() {
   function handleMotionClose(hls) {
     setShowMotion(false);
     try {
-      hls.current.unload();
-      hls.current.detachMediaElement();
-      hls.current.destroy();
+      if (hls?.current) {
+        hls.current.unload?.();
+        hls.current.detachMediaElement?.();
+        hls.current.destroy?.();
+      }
     } catch (e) {
       console.log(e);
     }
@@ -1385,23 +1387,33 @@ export default function LLLive() {
       let alarmValue = JSON.parse(localStorage.getItem("alarms"));
       console.log("alarm value is " + JSON.stringify(alarmValue));
       const data = JSON.parse(event.data);
-      if (data?.type === "PERMISSION_REQUEST" || data?.type === "PERMISSION_RESPONSE") {
+      if (data.type) {
         return;
       }
       if (!data.event) {
         data.event = "motion"
       }
+      const eventType = data.event ? data.event : "motion";
+      const alarmForEvent = Array.isArray(alarmValue)
+        ? alarmValue.find((a) => a && a.name == eventType)
+        : null;
+      const popupEnabledForEvent = !!(alarmForEvent && alarmForEvent.enabled && alarmForEvent.popup);
       console.log("websocket data is " + event.data);
       console.log('devce is ' + ports.current[data.device_name] + data.device_name)
       // localStorage.setItem("videoURL", data.device_name);
       setmotioncamera(data.device_name);
-      setVideoURL(ports.current[data.device_name] + data.device_name)
+      const streamPath = ports.current[data.device_name] + data.device_name;
+      setVideoURL(streamPath)
 
       // push the incoming websocket message into the global events store
       try {
         addEvent({
-          type: data.event ? data.event : "motion",
+          type: eventType,
           device: data.device_name,
+          camName: data.device_name,
+          streamPath,
+          source: "motion_ws",
+          popupEnabled: popupEnabledForEvent,
           payload: data,
         });
       } catch (e) {
@@ -1805,10 +1817,16 @@ export default function LLLive() {
 
   function dragStartHandle(ev) {
     // ev.preventDefault()
-    const dd = ev.target.getElementsByTagName("span");
-    flagForVideoDrag = false;
-    flagForGroupDrag = false;
-    ev.dataTransfer.setData("text", dd[0].innerText);
+    dragKindRef.current = "camera";
+    try {
+      ev.dataTransfer.setData("vms/dragKind", "camera");
+    } catch (e) {
+      // ignore dataTransfer set failures
+    }
+
+    const spans = ev.currentTarget?.getElementsByTagName?.("span");
+    const cameraName = (spans && spans[0] && spans[0].innerText) ? spans[0].innerText : (ev.target?.innerText || "");
+    ev.dataTransfer.setData("text", cameraName);
   }
 
   function dragOverHandler(ev) {
@@ -1816,22 +1834,40 @@ export default function LLLive() {
   }
 
   function dragStartHandleGroup(ev) {
-    const dd = ev.target.innerText;
-    flagForGroupDrag = true;
-    flagForVideoDrag = false;
+    ev.stopPropagation();
+    dragKindRef.current = "group";
+    try {
+      ev.dataTransfer.setData("vms/dragKind", "group");
+    } catch (e) {
+      // ignore dataTransfer set failures
+    }
+    const dd = (ev.currentTarget?.innerText || ev.target?.innerText || "").trim();
     ev.dataTransfer.setData("text", dd);
   }
 
   function dragStartHandleVideo(ev) {
-    const dd = ev.target.id;
-    flagForGroupDrag = false;
-    flagForVideoDrag = true;
+    ev.stopPropagation();
+    dragKindRef.current = "video";
+    try {
+      ev.dataTransfer.setData("vms/dragKind", "video");
+    } catch (e) {
+      // ignore dataTransfer set failures
+    }
+    const dd = ev.currentTarget?.id || ev.target?.id || "";
     ev.dataTransfer.setData("text", dd);
   }
 
   async function dropHandler(ev) {
+    const dragKind = (() => {
+      try {
+        return ev.dataTransfer.getData("vms/dragKind") || dragKindRef.current;
+      } catch (e) {
+        return dragKindRef.current;
+      }
+    })();
+
     const performDrop = async () => {
-      if (flagForVideoDrag == false && flagForGroupDrag == false) {
+      if (dragKind === "camera" || !dragKind) {
         const cameraName = ev.dataTransfer.getData("text");
         console.log("text = " + cameraName);
         logActivity("Livestream played for camera " + cameraName);
@@ -1899,7 +1935,7 @@ export default function LLLive() {
         var url = wsUrl + ports.current[cameraName] + cameraName;
         await createHLS(url, video, vidc);
         setVideoCount((vidc + 1) % ((grid + 1) * (grid + 1)));
-      } else if (flagForVideoDrag == true) {
+      } else if (dragKind === "video") {
         const video1Id = ev.dataTransfer.getData("text");
         const video2Id = ev.target.id;
         let vidcount1, vidcount2;
@@ -2043,7 +2079,7 @@ export default function LLLive() {
         } else {
           return;
         }
-      } else if (flagForGroupDrag == true) {
+      } else if (dragKind === "group") {
         let maxElement = 0;
         const id = ev.target.id;
         // setVideoCount(parseInt(id[4]))
@@ -2209,7 +2245,7 @@ export default function LLLive() {
     };
 
     // For camera drag, get the camera name and check permission for that specific camera
-    if (flagForVideoDrag == false && flagForGroupDrag == false) {
+    if (dragKind === "camera" || !dragKind) {
       const cameraName = ev.dataTransfer.getData("text");
       ensureCameraPermission(cameraName, 'view', performDrop);
     } else {
@@ -2217,6 +2253,9 @@ export default function LLLive() {
       // (individual cameras in group will be checked as needed)
       performDrop();
     }
+
+    // Clear drag kind after handling drop so it can't leak to a future drop.
+    dragKindRef.current = null;
   }
 
   async function rotateCameras() {
@@ -2498,7 +2537,7 @@ export default function LLLive() {
   let downTime;
   let mousedown = false;
   function continuePtzUpLeft() {
-    // if (blockPtzIfLocked(currentCam.current)) return;
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2516,7 +2555,7 @@ export default function LLLive() {
 
 
   function continuePtzUp() {
-    // if (blockPtzIfLocked(currentCam.current)) return;
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2535,7 +2574,7 @@ export default function LLLive() {
   }
 
   function continuePtzUpRight() {
-    // if (blockPtzIfLocked(currentCam.current)) return;
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2551,7 +2590,7 @@ export default function LLLive() {
 
   }
   function continuePtzLeft() {
-    // if (blockPtzIfLocked(currentCam.current)) return;
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2567,7 +2606,7 @@ export default function LLLive() {
 
   }
   function continuePtzRight() {
-    // if (blockPtzIfLocked(currentCam.current)) return;
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2583,7 +2622,7 @@ export default function LLLive() {
 
   }
   function continuePtzDownLeft() {
-    // if (blockPtzIfLocked(currentCam.current)) return;
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2599,7 +2638,7 @@ export default function LLLive() {
 
   }
   function continuePtzDownRight() {
-    // if (blockPtzIfLocked(currentCam.current)) return;
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2615,7 +2654,7 @@ export default function LLLive() {
 
   }
   function continuePtzDown() {
-    // if (blockPtzIfLocked(currentCam.current)) return;
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
 
     downTime = Date.now();
@@ -2632,7 +2671,7 @@ export default function LLLive() {
   }
 
   function continuePtzZoomIn() {
-    // if (blockPtzIfLocked(currentCam.current)) return;
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2648,7 +2687,7 @@ export default function LLLive() {
   }
 
   function continuePtzZoomOut() {
-    // if (blockPtzIfLocked(currentCam.current)) return;
+    if (blockPtzIfLocked(currentCam.current)) return;
     mousedown = true;
     downTime = Date.now();
 
@@ -2682,10 +2721,10 @@ export default function LLLive() {
   }
   function ptzStop() {
     const camName = currentCam.current;
-    // if (blockPtzIfLocked(camName)) {
-    //   mousedown = false;
-    //   return;
-    // }
+    if (blockPtzIfLocked(camName)) {
+      mousedown = false;
+      return;
+    }
     const upTime = Date.now();
     if (upTime - downTime > 250) {
       sendPtzCommand("stop");
@@ -2707,7 +2746,7 @@ export default function LLLive() {
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
     if (!camCfg) return;
-    // if (blockPtzIfLocked(camName)) return;
+    if (blockPtzIfLocked(camName)) return;
 
     const url = `${api_node}vidSource/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}`;
 
@@ -3050,7 +3089,7 @@ export default function LLLive() {
     console.log("coordinates are " + relativeX + " and " + relativeY)
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
-    if (camCfg /* && !blockPtzIfLocked(camName) */) {
+    if (camCfg && !blockPtzIfLocked(camName)) {
       const url = `${api_node}clickToMove/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${relativeX}/${relativeY}`;
       withPtzAccess(camName, () => {
         axios
@@ -3123,7 +3162,7 @@ export default function LLLive() {
     const relativeY = ((centerY - clickY) * 2) / rect.height;
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
-    if (camCfg /* && !blockPtzIfLocked(camName) */)
+    if (camCfg && !blockPtzIfLocked(camName))
       withPtzAccess(camName, () => {
         axios
           .get(
@@ -3193,7 +3232,7 @@ export default function LLLive() {
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
     if (!camCfg) return;
-    // if (blockPtzIfLocked(camName)) return;
+    if (blockPtzIfLocked(camName)) return;
 
     withPtzAccess(camName, () => {
       axios.post(api_node +
