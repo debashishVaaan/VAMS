@@ -259,7 +259,7 @@ export default function AlarmModal(props) {
                 if (!allowedVidsValues.has(String(eventValue))) return;
                 const rawTs = item.EventDate || item.timestamp || item.eventDate;
                 const epoch = parseTimestampToEpoch(rawTs);
-                const camIp = item.CamIP || item.CameraIP || item.cameraIp || item.camera_ip || item.camIp || "";
+                const camIp = item.CamIP || item.CamIp || item.CameraIP || item.cameraIp || item.camera_ip || item.camIp || "";
                 const deviceName = cameraIpToName.get(String(camIp)) || "";
                 normalized.push({
                     id: normalizeLogId(["VIDS", item.entry_id ?? item.id ?? "", epoch, camIp, eventValue]),
