@@ -1407,7 +1407,19 @@ export default function LLLive() {
       if (!data.event) {
         data.event = "motion"
       }
-      const eventType = data.event ? data.event : "motion";
+      const normalize = (val) => {
+        const raw = String(val || "").trim().toLowerCase();
+        let normalized = raw
+          .replace(/[_\s]+/g, "-")
+          .replace(/-+/g, "-")
+          .replace(/^[-]+|[-]+$/g, "");
+        // Normalize variants of stopped-vehicle
+        if (normalized === "vehicle-stopped" || normalized === "vehiclestopped" || normalized === "vehicle_stopped") {
+          normalized = "stopped-vehicle";
+        }
+        return normalized;
+      };
+      const eventType = data.event ? normalize(data.event) : "motion";
 
       const isVideoLossEvent = (() => {
         const raw = String(eventType || "").trim().toLowerCase();

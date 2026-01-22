@@ -3,11 +3,12 @@ import axios from "axios";
 import { BiSolidMessageSquareEdit, BiTime } from "react-icons/bi";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast, ToastContainer } from "react-toastify";
+import { logActivity } from "../logActivity";
 
 // Fallback values if API fails
 const FALLBACK_RESOLUTIONS = ["1920x1080", "1280x720", "1024x576", "640x480"];
 const FALLBACK_FRAME_RATES = { min: 10, max: 25 };
-const FALLBACK_CODECS = ["H264", "H265", "MJPEG"];
+const FALLBACK_CODECS = ["H264", "H265"];
 
 const CameraConfig = () => {
     const location = useLocation();
@@ -15,6 +16,8 @@ const CameraConfig = () => {
     const navigate = useNavigate();
     const api = localStorage.getItem("api");
     const trying = useRef(false);
+
+    const cameraLabel = data?.device_name || data?.ip_address || "Unknown camera";
 
     const [primaryResolution, setPrimaryResolution] = useState("");
     const [primaryFrame, setPrimaryFrame] = useState("");
@@ -272,6 +275,7 @@ const CameraConfig = () => {
         try {
             await axios.get(url);
             toast.success("Resolution change request sent successfully");
+            logActivity(`Changed primary resolution to ${value} for ${cameraLabel}`);
         } catch (e) {
             console.error("changeRes error", e);
             toast.error("Resolution change request failed");
@@ -300,6 +304,7 @@ const CameraConfig = () => {
         try {
             await axios.get(url);
             toast.success("Framerate change request sent successfully");
+            logActivity(`Changed primary framerate to ${value} fps for ${cameraLabel}`);
         } catch (e) {
             console.error("changeFrame error", e);
             toast.error("Framerate change request failed");
@@ -329,6 +334,7 @@ const CameraConfig = () => {
         try {
             await axios.get(url);
             toast.success("Codec change request sent successfully");
+            logActivity(`Changed primary codec to ${value} for ${cameraLabel}`);
         } catch (e) {
             console.error("changeCodec error", e);
             toast.error("Codec change request failed");
@@ -359,6 +365,7 @@ const CameraConfig = () => {
         try {
             await axios.get(url);
             toast.success("Secondary stream resolution request sent");
+            logActivity(`Changed secondary resolution to ${value} for ${cameraLabel}`);
         } catch (e) {
             console.error("changeResSecondary error", e);
             toast.error("Secondary stream resolution request failed");
@@ -388,6 +395,7 @@ const CameraConfig = () => {
         try {
             await axios.get(url);
             toast.success("Secondary stream framerate request sent");
+            logActivity(`Changed secondary framerate to ${value} fps for ${cameraLabel}`);
         } catch (e) {
             console.error("changeFrameSecondary error", e);
             toast.error("Secondary stream framerate request failed");
@@ -417,6 +425,7 @@ const CameraConfig = () => {
         try {
             await axios.get(url);
             toast.success("Secondary stream codec request sent");
+            logActivity(`Changed secondary codec to ${value} for ${cameraLabel}`);
         } catch (e) {
             console.error("changeCodecSecondary error", e);
             toast.error("Secondary stream codec request failed");
@@ -444,6 +453,7 @@ const CameraConfig = () => {
             setRecordingEnabled(enabled);
             trying.current = false;
             toast.success(`Recording ${enabled ? "started" : "stopped"} successfully`);
+            logActivity(`Recording ${enabled ? "started" : "stopped"} for ${cameraLabel}`);
         } catch (e) {
             trying.current = false;
             console.error("toggleRecording error", e);
@@ -513,6 +523,7 @@ const CameraConfig = () => {
             const response = await axios.put(url, payload);
             console.log("Apply schedule response:", response.data);
             toast.success("Recording schedule applied successfully");
+            logActivity(`Recording schedule applied for ${cameraLabel}`);
         } catch (e) {
             console.error("applySchedule error", e);
             toast.error("Failed to apply schedule");
