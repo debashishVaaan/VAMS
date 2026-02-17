@@ -89,6 +89,15 @@ export default function LLLive() {
   const [cameraAccessList, setCameraAccessList] = useState(() => getCameraAccess());
   const [ptzLocks, setPtzLocks] = useState({});
   const lastPtzToastRef = useRef({});
+  const motionSocketRef = useRef(null);
+  const ptzPendingRef = useRef({});
+  const ptzHoldRef = useRef(false);
+  const ptzDirectionRef = useRef(null);
+  const ptzPointerTokenRef = useRef(0);
+  const ptzPointerDownRef = useRef(false);
+  const ptzPressStartedAtRef = useRef(0);
+  const ptzMinStopTimerRef = useRef(null);
+  const ptzReleaseHandledTokenRef = useRef(0);
 
   // Rotation pointer should persist across renders/interval ticks.
   const rotateIndexRef = useRef(0);
@@ -374,6 +383,63 @@ export default function LLLive() {
         .catch((e) => console.log(e));
     });
   };
+
+  const sendPtzWsCommand = (command, params = {}, { logLabel, skipLockCheck = false, skipPermission = false } = {}) => {
+    const camName = currentCam.current;
+    const camCfg = ptzCamerasList.current[camName];
+    if (!camCfg) return;
+    if (!skipLockCheck && blockPtzIfLocked(camName)) return;
+
+    const doSend = () => {
+      const socket = motionSocketRef.current;
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        toast.error("PTZ websocket is not connected", { position: "top-right", autoClose: 3000 });
+        return;
+      }
+
+      const requestId = `ptz_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const timeoutId = setTimeout(() => {
+        const pending = ptzPendingRef.current[requestId];
+        if (pending) {
+          delete ptzPendingRef.current[requestId];
+          toast.error("PTZ command timed out", { position: "top-right", autoClose: 3000 });
+        }
+      }, 12000);
+
+      ptzPendingRef.current[requestId] = {
+        timeoutId,
+        logLabel,
+        cameraLabel: camCfg[0],
+      };
+
+      try {
+        socket.send(
+          JSON.stringify({
+            type: "PTZ_CONTROL",
+            requestId,
+            ts: Date.now(),
+            role: localStorage.getItem("role") || "",
+            cameraIp: camCfg[0].split(":")[0],
+            username: camCfg[1],
+            password: camCfg[2],
+            command,
+            params,
+          })
+        );
+      } catch (e) {
+        clearTimeout(timeoutId);
+        delete ptzPendingRef.current[requestId];
+        toast.error("Failed to send PTZ command", { position: "top-right", autoClose: 3000 });
+      }
+    };
+
+    if (skipPermission) {
+      doSend();
+      return;
+    }
+
+    withPtzAccess(camName, doSend);
+  };
   const [smallRotate, setSmallRotate] = useState(false);
   const [smallGrid, setSmallGrid] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -399,8 +465,7 @@ export default function LLLive() {
   const apiUrl = localStorage.getItem("api");
   const wsUrl = localStorage.getItem("ws");
   const mode = localStorage.getItem("darkMode");
-  // Automatically attach current user role to all GET requests.
-  // This avoids editing every PTZ call — backend can read `req.query.role`.
+  // Automatically attach current user role to GET requests that still use HTTP.
   useEffect(() => {
     const interceptor = axios.interceptors.request.use(
       (config) => {
@@ -1155,12 +1220,9 @@ export default function LLLive() {
         keyCode: event.keyCode,
         which: event.which,
       });
-      if (event.key == "PageUp") {
+      if (["w", "a", "s", "d", "q", "e", "z", "f", "W", "A", "S", "D", "Q", "E", "Z", "F", "PageUp", "PageDown", "0", "1"].includes(event.key)) {
         previousKey.current = "";
-        ptzZoomIn();
-      } else if (event.key == "PageDown") {
-        previousKey.current = "";
-        ptzZoomOut();
+        ptzStop();
       }
     };
 
@@ -1174,6 +1236,39 @@ export default function LLLive() {
       window.removeEventListener("keyup", handleKeyUp);
     };
   }, [grid, layout, layout1, layout2, selectedIndex, ptzActive]); // Em
+
+  useEffect(() => {
+    const handleGlobalRelease = () => {
+      handlePtzPointerRelease();
+    };
+    const handleWindowBlur = () => {
+      ptzPointerDownRef.current = false;
+      ptzStop({ force: true });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        ptzPointerDownRef.current = false;
+        ptzStop({ force: true });
+      }
+    };
+
+    window.addEventListener("mouseup", handleGlobalRelease);
+    window.addEventListener("pointerup", handleGlobalRelease);
+    window.addEventListener("blur", handleWindowBlur);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      if (ptzMinStopTimerRef.current) {
+        clearTimeout(ptzMinStopTimerRef.current);
+        ptzMinStopTimerRef.current = null;
+      }
+      window.removeEventListener("mouseup", handleGlobalRelease);
+      window.removeEventListener("pointerup", handleGlobalRelease);
+      window.removeEventListener("blur", handleWindowBlur);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
 
   // navigator.usb.getDevices().then((devices) => {
   //     console.log(`Total devices: ${devices.length}`);
@@ -1392,18 +1487,48 @@ export default function LLLive() {
   useEffect(() => {
     let motionURL = localStorage.getItem("motion");
     const socket = new WebSocket(motionURL, "echo-protocol");
+    motionSocketRef.current = socket;
     socket.onconnect = function () {
       console.log("connected");
     };
     socket.onmessage = function (event) {
+      let data;
+      try {
+        data = JSON.parse(event.data);
+      } catch (e) {
+        return;
+      }
+
+      if (data.type === "PTZ_CONTROL_ACK") {
+        return;
+      }
+
+      if (data.type === "PTZ_CONTROL_RESULT") {
+        const pending = ptzPendingRef.current[data.requestId];
+        if (!pending) return;
+
+        clearTimeout(pending.timeoutId);
+        delete ptzPendingRef.current[data.requestId];
+
+        if (data.ok) {
+          if (pending.logLabel !== false) {
+            logActivity(pending.logLabel || `PTZ command sent to camera ${pending.cameraLabel}`);
+          }
+        } else {
+          const message = data.error || data.message || "PTZ command failed";
+          toast.error(message, { position: "top-right", autoClose: 3500 });
+          console.error("PTZ command failed:", data);
+        }
+        return;
+      }
+
+      if (data.type) {
+        return;
+      }
 
       // handleMotionClose();
       let alarmValue = JSON.parse(localStorage.getItem("alarms"));
       console.log("alarm value is " + JSON.stringify(alarmValue));
-      const data = JSON.parse(event.data);
-      if (data.type) {
-        return;
-      }
       if (!data.event) {
         data.event = "motion"
       }
@@ -1562,10 +1687,19 @@ export default function LLLive() {
 
     socket.onclose = function (event) {
       console.error("WebSocket closed unexpectedly");
+      motionSocketRef.current = null;
       setConnect(!connect)
 
     };
     return () => {
+      motionSocketRef.current = null;
+      Object.keys(ptzPendingRef.current).forEach((requestId) => {
+        const pending = ptzPendingRef.current[requestId];
+        if (pending && pending.timeoutId) {
+          clearTimeout(pending.timeoutId);
+        }
+      });
+      ptzPendingRef.current = {};
       socket.close();
     };
   }, [eventPopUp, connect]);
@@ -2562,246 +2696,130 @@ export default function LLLive() {
     // setDataUrl([dataURI, camera, time])
   }
 
-  let mouse = "";
-
-  function ptzUp() {
-    sendPtzCommand("up");
-  }
-  function ptzUpLeft() {
-    sendPtzCommand("ul");
-  }
-  function ptzUpRight() {
-    mouse = "click";
-    sendPtzCommand("ur");
-  }
-  function ptzLeft() {
-    sendPtzCommand("lt");
-  }
-  function ptzRight() {
-    sendPtzCommand("rt");
-  }
-  function ptzDownLeft() {
-    sendPtzCommand("dl");
-  }
-  function ptzDownRight() {
-    sendPtzCommand("dr");
-  }
-  function ptzDown() {
-    sendPtzCommand("dn");
+  function startContinuousPtz(direction, { skipPermission = false, pressToken = null } = {}) {
+    if (!direction) return;
+    if (pressToken !== null) {
+      if (!ptzPointerDownRef.current) return;
+      if (pressToken !== ptzPointerTokenRef.current) return;
+    }
+    if (ptzHoldRef.current && ptzDirectionRef.current === direction) return;
+    ptzHoldRef.current = true;
+    ptzDirectionRef.current = direction;
+    sendPtzWsCommand("MOVE_CONTINUOUS", { direction }, { logLabel: false, skipPermission });
   }
 
-  function ptzZoomIn() {
-    sendPtzCommand("zi");
-  }
-  function ptzZoomOut() {
-    sendPtzCommand("zo");
-  }
-
-  let downTime;
-  let mousedown = false;
-  function continuePtzUpLeft() {
-    if (blockPtzIfLocked(currentCam.current)) return;
-    mousedown = true;
-    downTime = Date.now();
-
-    setTimeout(() => {
-      if (!mousedown) {
-        ptzUpLeft();
-        //send axios request to ptz move
-      }
-      else {
-        sendPtzCommand("contUl", { logLabel: false });
-      }
-      console.log("waiting")
-    }, 250);
+  function continuePtzUpLeft(opts = {}) {
+    startContinuousPtz("ul", opts);
   }
 
 
-  function continuePtzUp() {
-    if (blockPtzIfLocked(currentCam.current)) return;
-    mousedown = true;
-    downTime = Date.now();
-
-    setTimeout(() => {
-      if (!mousedown) {
-        ptzUp();
-      }
-      else {
-        sendPtzCommand("contUp", { logLabel: false });
-      }
-    }, 250);
-
-    // console.log(Date.now())
-    // subtract = Date.now()
-
+  function continuePtzUp(opts = {}) {
+    startContinuousPtz("up", opts);
   }
 
-  function continuePtzUpRight() {
-    if (blockPtzIfLocked(currentCam.current)) return;
-    mousedown = true;
-
-    downTime = Date.now();
-
-    setTimeout(() => {
-      if (!mousedown) {
-        ptzUpRight();
-      }
-      else {
-        sendPtzCommand("contUr", { logLabel: false });
-      }
-    }, 250);
-
+  function continuePtzUpRight(opts = {}) {
+    startContinuousPtz("ur", opts);
   }
-  function continuePtzLeft() {
-    if (blockPtzIfLocked(currentCam.current)) return;
-    mousedown = true;
-
-    downTime = Date.now();
-
-    setTimeout(() => {
-      if (!mousedown) {
-        ptzLeft();
-      }
-      else {
-        sendPtzCommand("contLt", { logLabel: false });
-      }
-    }, 250);
-
+  function continuePtzLeft(opts = {}) {
+    startContinuousPtz("lt", opts);
   }
-  function continuePtzRight() {
-    if (blockPtzIfLocked(currentCam.current)) return;
-    mousedown = true;
-
-    downTime = Date.now();
-
-    setTimeout(() => {
-      if (!mousedown) {
-        ptzRight();
-      }
-      else {
-        sendPtzCommand("contRt", { logLabel: false });
-      }
-    }, 250);
-
+  function continuePtzRight(opts = {}) {
+    startContinuousPtz("rt", opts);
   }
-  function continuePtzDownLeft() {
-    if (blockPtzIfLocked(currentCam.current)) return;
-    mousedown = true;
-
-    downTime = Date.now();
-
-    setTimeout(() => {
-      if (!mousedown) {
-        ptzDownLeft();
-      }
-      else {
-        sendPtzCommand("contDl", { logLabel: false });
-      }
-    }, 250);
-
+  function continuePtzDownLeft(opts = {}) {
+    startContinuousPtz("dl", opts);
   }
-  function continuePtzDownRight() {
-    if (blockPtzIfLocked(currentCam.current)) return;
-    mousedown = true;
-
-    downTime = Date.now();
-
-    setTimeout(() => {
-      if (!mousedown) {
-        ptzDownRight();
-      }
-      else {
-        sendPtzCommand("contDr", { logLabel: false });
-      }
-    }, 250);
-
+  function continuePtzDownRight(opts = {}) {
+    startContinuousPtz("dr", opts);
   }
-  function continuePtzDown() {
-    if (blockPtzIfLocked(currentCam.current)) return;
-    mousedown = true;
-
-    downTime = Date.now();
-
-    setTimeout(() => {
-      if (!mousedown) {
-        ptzDown();
-      }
-      else {
-        sendPtzCommand("contDn", { logLabel: false });
-      }
-    }, 250);
-
+  function continuePtzDown(opts = {}) {
+    startContinuousPtz("dn", opts);
   }
 
-  function continuePtzZoomIn() {
-    if (blockPtzIfLocked(currentCam.current)) return;
-    mousedown = true;
-    downTime = Date.now();
-
-    setTimeout(() => {
-      if (!mousedown) {
-        ptzZoomIn();
-      }
-      else {
-        sendPtzCommand("contZi", { logLabel: false });
-      }
-    }, 250);
-
+  function continuePtzZoomIn(opts = {}) {
+    startContinuousPtz("zi", opts);
   }
 
-  function continuePtzZoomOut() {
-    if (blockPtzIfLocked(currentCam.current)) return;
-    mousedown = true;
-    downTime = Date.now();
-
-    setTimeout(() => {
-      if (!mousedown) {
-        ptzZoomOut();
-      }
-      else {
-        sendPtzCommand("contZo", { logLabel: false });
-      }
-    }, 250);
-
+  function continuePtzZoomOut(opts = {}) {
+    startContinuousPtz("zo", opts);
   }
   function increaseFocus() {
-    sendPtzCommand("If", { logLabel: false });
+    sendPtzWsCommand("FOCUS", { mode: "increase" }, { logLabel: false });
   }
   function decreaseFocus() {
-    sendPtzCommand("Df", { logLabel: false });
+    sendPtzWsCommand("FOCUS", { mode: "decrease" }, { logLabel: false });
   }
   function increaseIris() {
-    sendPtzCommand("Ii", { logLabel: false });
+    sendPtzWsCommand("IRIS", { mode: "increase" }, { logLabel: false });
   }
   function decreaseIris() {
-    sendPtzCommand("Di", { logLabel: false });
+    sendPtzWsCommand("IRIS", { mode: "decrease" }, { logLabel: false });
   }
   function setHomePosition() {
-    sendPtzCommand("Sh", { logLabel: false });
+    sendPtzWsCommand("HOME", { mode: "set" }, { logLabel: false });
   }
   function gotoHomePosition() {
-    sendPtzCommand("Gh", { logLabel: false });
+    sendPtzWsCommand("HOME", { mode: "goto" }, { logLabel: false });
   }
-  function ptzStop() {
+  function ptzStop({ force = false } = {}) {
+    if (!force && !ptzHoldRef.current) return;
+    ptzHoldRef.current = false;
+    ptzDirectionRef.current = null;
+    sendPtzWsCommand("STOP", {}, { logLabel: false, skipLockCheck: true, skipPermission: true });
+  }
+
+  function handlePtzMouseDown(direction) {
     const camName = currentCam.current;
-    if (blockPtzIfLocked(camName)) {
-      mousedown = false;
+    if (!camName) return;
+    if (blockPtzIfLocked(camName)) return;
+
+    if (ptzMinStopTimerRef.current) {
+      clearTimeout(ptzMinStopTimerRef.current);
+      ptzMinStopTimerRef.current = null;
+    }
+
+    ptzPointerTokenRef.current += 1;
+    const pressToken = ptzPointerTokenRef.current;
+    ptzPointerDownRef.current = true;
+    ptzPressStartedAtRef.current = Date.now();
+    ptzReleaseHandledTokenRef.current = 0;
+
+    ensureCameraPermission(camName, "ptz", () => {
+      startContinuousPtz(direction, { skipPermission: true, pressToken });
+    });
+  }
+
+  function handlePtzPointerRelease() {
+    const MIN_PTZ_MOVE_MS = 250;
+    const token = ptzPointerTokenRef.current;
+    if (!token || ptzReleaseHandledTokenRef.current === token) return;
+    ptzReleaseHandledTokenRef.current = token;
+    ptzPointerDownRef.current = false;
+
+    if (!ptzHoldRef.current) return;
+
+    const elapsed = ptzPressStartedAtRef.current ? Date.now() - ptzPressStartedAtRef.current : MIN_PTZ_MOVE_MS;
+    const remaining = Math.max(0, MIN_PTZ_MOVE_MS - elapsed);
+
+    if (ptzMinStopTimerRef.current) {
+      clearTimeout(ptzMinStopTimerRef.current);
+      ptzMinStopTimerRef.current = null;
+    }
+
+    if (remaining > 0) {
+      ptzMinStopTimerRef.current = setTimeout(() => {
+        ptzMinStopTimerRef.current = null;
+        if (token !== ptzPointerTokenRef.current) return;
+        ptzStop({ force: true });
+      }, remaining);
       return;
     }
-    const upTime = Date.now();
-    if (upTime - downTime > 250) {
-      sendPtzCommand("stop");
-    }
-    else {
-      mousedown = false;
-    }
+
+    ptzStop({ force: true });
   }
   function handleGoToPreset() {
     if (!selectedPreset) return;
-    sendPtzCommand(
-      (camCfg) => `${api_node}goToPreset/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${selectedPreset}`,
-      { logLabel: false }
-    );
+    sendPtzWsCommand("PRESET_GOTO", { token: selectedPreset }, { logLabel: false });
   }
 
 
@@ -2857,39 +2875,15 @@ export default function LLLive() {
   }
 
   function changePanSpeed(value) {
-    const camName = currentCam.current;
-    withPtzAccess(camName, () => {
-      axios
-        .get(api_node + "panSpeed/" + value)
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
-    });
+    sendPtzWsCommand("SPEED_SET", { panSpeed: Number(value) }, { logLabel: false });
   }
 
   function changeTiltSpeed(value) {
-    const camName = currentCam.current;
-    withPtzAccess(camName, () => {
-      axios
-        .get(api_node + "tiltSpeed/" + value)
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
-    });
+    sendPtzWsCommand("SPEED_SET", { tiltSpeed: Number(value) }, { logLabel: false });
   }
 
   function changeZoomSpeed(value) {
-    const camName = currentCam.current;
-    withPtzAccess(camName, () => {
-      axios
-        .get(api_node + "zoomSpeed/" + value)
-        .then((res) => {
-          console.log(res);
-        })
-        .catch((e) => console.log(e));
-    });
+    sendPtzWsCommand("SPEED_SET", { zoomSpeed: Number(value) }, { logLabel: false });
   }
 
   function changeBrightness(value) {
@@ -3153,15 +3147,11 @@ export default function LLLive() {
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
     if (camCfg && !blockPtzIfLocked(camName)) {
-      const url = `${api_node}clickToMove/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${relativeX}/${relativeY}`;
-      withPtzAccess(camName, () => {
-        axios
-          .get(url)
-          .then((res) => {
-            console.log(res);
-          })
-          .catch((e) => console.log(e));
-      });
+      sendPtzWsCommand(
+        "CLICK_TO_MOVE",
+        { x: relativeX, y: relativeY },
+        { logLabel: false }
+      );
     }
     clickTimeout.current = setTimeout(() => {
       console.log("timeout ended");
@@ -3226,28 +3216,11 @@ export default function LLLive() {
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
     if (camCfg && !blockPtzIfLocked(camName))
-      withPtzAccess(camName, () => {
-        axios
-          .get(
-            api_node +
-            "scrollZoom/" +
-            camCfg[0].split(":")[0] +
-            "/" +
-            camCfg[1] +
-            "/" +
-            camCfg[2] +
-            "/" +
-            relativeX +
-            "/" +
-            relativeY +
-            "/" +
-            deltaY
-          )
-          .then((res) => {
-            console.log(res);
-          })
-          .catch((e) => console.log(e));
-      });
+      sendPtzWsCommand(
+        "SCROLL_ZOOM",
+        { x: relativeX, y: relativeY, deltaY },
+        { logLabel: false }
+      );
     scrollTimeout.current = setTimeout(() => {
       clearTimeout(scrollTimeout.current);
       scrollTimeout.current = null;
@@ -3276,10 +3249,7 @@ export default function LLLive() {
 
   function handleSetNewPreset() {
     if (!newPreset) return;
-    sendPtzCommand(
-      (camCfg) => `${api_node}setPreset/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${newPreset}`,
-      { logLabel: false }
-    );
+    sendPtzWsCommand("PRESET_SET", { name: newPreset }, { logLabel: false });
     videoSource();
   }
 
@@ -3297,26 +3267,14 @@ export default function LLLive() {
     if (!camCfg) return;
     if (blockPtzIfLocked(camName)) return;
 
-    withPtzAccess(camName, () => {
-      axios.post(api_node +
-        "cyclePresets/start/" +
-        camCfg[0].split(":")[0] +
-        "/" +
-        camCfg[1] +
-        "/" +
-        camCfg[2] +
-        "/", payload)
-        .then(response => {
-          console.log('Server Response:', response.data);
-        })
-        .catch(error => {
-          if (error.response) {
-            console.error('Error starting cycle:', error.response.data);
-          } else {
-            console.error('Error:', error.message);
-          }
-        });
-    });
+    sendPtzWsCommand(
+      "TOUR_START",
+      {
+        presets: payload.presets,
+        waitIntervalSeconds: Number(payload.waitIntervalSeconds),
+      },
+      { logLabel: false }
+    );
   }
 
   // function recordClip(){
@@ -4300,24 +4258,24 @@ export default function LLLive() {
             <div className="grid grid-cols-3 gap-1 justify-items-center w-4/5 mx-auto">
               {/* Row 1 */}
               <button title="Up-Left (Q)"
-                onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzUpLeft)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform -rotate-45" /></button>
-              <button title="Up (W)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzUp)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} onMouseLeave={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp /></button>
-              <button title="Up-Right (E)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzUpRight)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform rotate-45" /></button>
+                onMouseDown={() => handlePtzMouseDown("ul")} onMouseUp={handlePtzPointerRelease} onMouseLeave={handlePtzPointerRelease} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform -rotate-45" /></button>
+              <button title="Up (W)" onMouseDown={() => handlePtzMouseDown("up")} onMouseUp={handlePtzPointerRelease} onMouseLeave={handlePtzPointerRelease} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp /></button>
+              <button title="Up-Right (E)" onMouseDown={() => handlePtzMouseDown("ur")} onMouseUp={handlePtzPointerRelease} onMouseLeave={handlePtzPointerRelease} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowUp className="transform rotate-45" /></button>
               {/* Row 2 */}
-              <button title="Left (A)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzLeft)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowLeft /></button>
+              <button title="Left (A)" onMouseDown={() => handlePtzMouseDown("lt")} onMouseUp={handlePtzPointerRelease} onMouseLeave={handlePtzPointerRelease} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowLeft /></button>
               <button title="Go Home" onClick={() => ensureCameraPermission(currentCam.current, "ptz", gotoHomePosition)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaDotCircle /></button>
-              <button title="Right (D)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzRight)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} onMouseLeave={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowRight /></button>
+              <button title="Right (D)" onMouseDown={() => handlePtzMouseDown("rt")} onMouseUp={handlePtzPointerRelease} onMouseLeave={handlePtzPointerRelease} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowRight /></button>
               {/* Row 3 */}
-              <button title="Down-Left (Z)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzDownLeft)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform rotate-45" /></button>
-              <button title="Down (S)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzDown)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} onMouseLeave={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown /></button>
-              <button title="Down-Right (C)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzDownRight)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform -rotate-45" /></button>
+              <button title="Down-Left (Z)" onMouseDown={() => handlePtzMouseDown("dl")} onMouseUp={handlePtzPointerRelease} onMouseLeave={handlePtzPointerRelease} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform rotate-45" /></button>
+              <button title="Down (S)" onMouseDown={() => handlePtzMouseDown("dn")} onMouseUp={handlePtzPointerRelease} onMouseLeave={handlePtzPointerRelease} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown /></button>
+              <button title="Down-Right (C)" onMouseDown={() => handlePtzMouseDown("dr")} onMouseUp={handlePtzPointerRelease} onMouseLeave={handlePtzPointerRelease} className="p-3 text-xl bg-gray-600 border border-gray-500 rounded text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaArrowDown className="transform -rotate-45" /></button>
             </div>
 
             {/* Zoom Controls */}
             <div className="flex justify-between items-center text-sm text-white px-2">
-              <button title="Zoom In (PageUp)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzZoomIn)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
+              <button title="Zoom In (PageUp)" onMouseDown={() => handlePtzMouseDown("zi")} onMouseUp={handlePtzPointerRelease} onMouseLeave={handlePtzPointerRelease} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaPlus /></button>
               <span>Zoom</span>
-              <button title="Zoom Out (PageDown)" onMouseDown={() => ensureCameraPermission(currentCam.current, "ptz", continuePtzZoomOut)} onMouseUp={() => ensureCameraPermission(currentCam.current, "ptz", ptzStop)} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
+              <button title="Zoom Out (PageDown)" onMouseDown={() => handlePtzMouseDown("zo")} onMouseUp={handlePtzPointerRelease} onMouseLeave={handlePtzPointerRelease} className="p-2 bg-gray-600 border border-gray-500 rounded-full text-white hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"><FaMinus /></button>
             </div>
 
             {/* Focus Controls */}
