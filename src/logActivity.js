@@ -1,6 +1,7 @@
-const apiUrl = localStorage.getItem("api");
+import { buildAuthHeaders } from "./auth";
 
 export const logActivity = async (activity_action) => {
+  const apiUrl = localStorage.getItem("api");
   const formateActivityDate = (date) => {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, "0"); // Add leading 0
@@ -25,7 +26,7 @@ export const logActivity = async (activity_action) => {
   try {
     const response = await fetch(apiUrl + "api/log-activity/", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: buildAuthHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(activity),
     });
 

@@ -5,6 +5,8 @@ import { useNavigate } from "react-router-dom";
 import { BiSolidHide, BiShow } from "react-icons/bi";
 import { logActivity } from "../logActivity";
 import { usePermission } from "../PermissionContext";
+import { clearStoredAuth } from "../auth";
+import { normalizePageAccess } from "../pageAccess";
 
 
 // After successful login and receiving user rights:
@@ -14,7 +16,7 @@ import { usePermission } from "../PermissionContext";
 export default function Login() {
   const { updatePermissions, readTempPermissions, revokeTempPermissionById } = usePermission();
   const apiUrl = localStorage.getItem("api");
-  const url = apiUrl + "users/";
+  const url = apiUrl + "auth/login/";
 
   // -----------------------------first INput Field is Focused when enter on page----------------------------> 
   const inputRef = useRef(null);
@@ -49,18 +51,22 @@ export default function Login() {
         console.log("response", response.data);
         const data = response.data;
         console.log("Role", data.message);
-        const token = data.message;
+        const token = data.token;
         console.log("token", token);
 
-        if (token !== "Login Successful!") {
-          alert("Incorrect Username or Password");
+        if (!token) {
+          alert(data.error || "Incorrect Username or Password");
           return;
         }
 
-        localStorage.clear();
+        clearStoredAuth();
         localStorage.setItem("user-token", token);
+        if (data.token_expires_at) {
+          localStorage.setItem("token_expires_at", data.token_expires_at);
+        }
         localStorage.setItem("username", data.username);
         localStorage.setItem("role", data.role);
+        localStorage.setItem("page_access", JSON.stringify(normalizePageAccess(data.page_access)));
         // Persist camera access info if provided by the server
         // Ensure it's stored as a proper JSON array
         if (data.camera_access !== undefined && data.camera_access !== null) {
@@ -113,6 +119,7 @@ export default function Login() {
       })
       .catch((err) => {
         console.log(err);
+        alert(err?.response?.data?.error || "Login failed");
       });
   }
 

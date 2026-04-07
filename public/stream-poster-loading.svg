@@ -1,0 +1,19 @@
+<svg width="1280" height="720" viewBox="0 0 1280 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="156" y1="72" x2="1124" y2="648" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#07111F"/>
+      <stop offset="1" stop-color="#101B2E"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(477 360) rotate(90) scale(136)">
+      <stop stop-color="#5FD5FF" stop-opacity="0.95"/>
+      <stop offset="0.44" stop-color="#249BFF" stop-opacity="0.4"/>
+      <stop offset="1" stop-color="#249BFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="720" rx="32" fill="url(#bg)"/>
+  <rect x="34" y="34" width="1212" height="652" rx="24" fill="#0B1423" stroke="#1B2A40" stroke-width="2"/>
+  <circle cx="477" cy="360" r="136" fill="url(#glow)"/>
+  <circle cx="477" cy="360" r="18" fill="#94E5FF"/>
+  <circle cx="477" cy="360" r="11" fill="#15A9FF"/>
+  <text x="560" y="374" fill="#F3F8FF" font-family="Segoe UI, Arial, sans-serif" font-size="48" font-weight="700" letter-spacing="0.02em">Loading</text>
+</svg>

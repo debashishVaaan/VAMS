@@ -1377,8 +1377,136 @@ img {
 
 .vid-div {
   transition: all 0.3s ease-out;
+  position: relative;
   overflow-x:hidden;
   overflow-y:hidden;
+  background: #020617;
+}
+
+.stream-status-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.06) 0%, rgba(2, 6, 23, 0.28) 100%);
+  pointer-events: none;
+}
+
+.stream-status-card {
+  width: min(100%, 240px);
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(15, 23, 42, 0.9);
+  box-shadow: 0 10px 24px rgba(2, 6, 23, 0.24);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  color: #f8fafc;
+}
+
+.stream-status-card-offline {
+  border-color: rgba(248, 113, 113, 0.28);
+  background: rgba(69, 10, 10, 0.88);
+}
+
+.stream-status-indicator {
+  flex: 0 0 auto;
+}
+
+.stream-status-loader {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 28px;
+}
+
+.stream-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #67e8f9;
+  opacity: 0.45;
+  animation: stream-status-dot-bounce 1.1s ease-in-out infinite;
+}
+
+.stream-status-dot:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.stream-status-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+.stream-status-offline-icon {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #f87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.18);
+}
+
+.stream-status-copy {
+  min-width: 0;
+}
+
+.stream-status-title {
+  font-size: clamp(11px, 0.82vw, 14px);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stream-status-subtitle {
+  margin-top: 2px;
+  font-size: clamp(10px, 0.7vw, 12px);
+  line-height: 1.3;
+  color: rgba(226, 232, 240, 0.82);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes stream-status-dot-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+
+  50% {
+    transform: translateY(-2px);
+    opacity: 1;
+  }
+}
+
+@media (max-width: 900px) {
+  .stream-status-card {
+    width: min(100%, 220px);
+    padding: 9px 10px;
+    gap: 8px;
+  }
+
+  .stream-status-loader {
+    gap: 4px;
+    min-width: 24px;
+  }
+
+  .stream-status-dot {
+    width: 5px;
+    height: 5px;
+  }
+
+  .stream-status-offline-icon {
+    width: 10px;
+    height: 10px;
+  }
 }
 
 .vid-div:hover .vid {

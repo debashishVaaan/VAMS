@@ -1,19 +1,23 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { createContext } from "react";
-import { Route, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Configuration } from "./Configuration";
 import axios from "axios";
+import { clearStoredAuth } from "../auth";
+import { normalizePageAccess } from "../pageAccess";
 
-const ProtectedRoute = (props) => {
+const ProtectedRoute = ({ children, pageKey }) => {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [pageAllowed, setPageAllowed] = useState(true);
   const navigate = useNavigate();
+  const location = useLocation();
   const [isValidLiscense, setIsValidLiscense] = useState(false);
   const [permissions, setPermissions] = useState([]);
   const fetchUrl = process.env.PUBLIC_URL + "all_configurations.json";
   // console.log("the address is "+ process.env.PUBLIC_URL)
 
   const geturl = useCallback(() => {
-    fetch(fetchUrl)
+    return fetch(fetchUrl)
       .then((res) => {
         return res.json();
       })
@@ -34,15 +38,10 @@ const ProtectedRoute = (props) => {
         } catch (e) {
           // ignore
         }
-      })
-      .catch((err) => {
-        console.log(err);
+
+        return data;
       });
   }, [fetchUrl]);
-
-  useEffect(() => {
-    geturl();
-  }, [geturl]);
 
   const checkValidLiscense = async () => {
     var url;
@@ -94,28 +93,124 @@ const ProtectedRoute = (props) => {
       });
   };
 
-  const checkUserToken = () => {
+  const checkUserToken = useCallback(async () => {
     const userToken = localStorage.getItem("user-token");
     if (!userToken || userToken === "undefined") {
       setIsLoggedIn(false);
-      return navigate("/Login");
+      setPageAllowed(false);
+      setAuthChecked(true);
+      navigate("/Login");
+      return;
     }
-    // console.log("isloggedin=" + isLoggedIn)
-    setPermissions([1, 2, 3, 4, 5, 6]);
-    setIsLoggedIn(true);
-  };
+
+    const apiUrl = localStorage.getItem("api");
+    if (!apiUrl) {
+      setIsLoggedIn(false);
+      setPageAllowed(false);
+      setAuthChecked(true);
+      navigate("/Login");
+      return;
+    }
+
+    try {
+      const response = await axios.get(apiUrl + "auth/me/");
+      const data = response.data || {};
+
+      localStorage.setItem("username", data.username || "");
+      localStorage.setItem("role", data.role || "");
+
+      const roleRights = Array.isArray(data.role_rights) ? data.role_rights : [];
+      localStorage.setItem("role_rights", JSON.stringify(roleRights));
+      setPermissions(roleRights);
+
+      const pageAccess = normalizePageAccess(data.page_access);
+      localStorage.setItem("page_access", JSON.stringify(pageAccess));
+
+      if (data.camera_access !== undefined && data.camera_access !== null) {
+        const cameraAccessArray = Array.isArray(data.camera_access)
+          ? data.camera_access
+          : typeof data.camera_access === "string"
+            ? data.camera_access.split(",").map((c) => c.trim()).filter((c) => c.length > 0)
+            : [];
+        localStorage.setItem("camera_access", JSON.stringify(cameraAccessArray));
+      } else {
+        localStorage.setItem("camera_access", JSON.stringify([]));
+      }
+
+      if (data.token_expires_at) {
+        localStorage.setItem("token_expires_at", data.token_expires_at);
+      }
+
+      if (pageKey && !pageAccess.includes(pageKey)) {
+        setPageAllowed(false);
+        setIsLoggedIn(true);
+        if (location.pathname !== "/") {
+          navigate("/");
+        }
+        return;
+      }
+
+      setPageAllowed(true);
+      setIsLoggedIn(true);
+    } catch (err) {
+      console.log(err);
+      clearStoredAuth();
+      setPermissions([]);
+      setIsLoggedIn(false);
+      setPageAllowed(false);
+      navigate("/Login");
+    } finally {
+      setAuthChecked(true);
+    }
+  }, [location.pathname, navigate, pageKey]);
+
   useEffect(() => {
-    checkUserToken();
+    let isMounted = true;
+
+    const bootstrapAuth = async () => {
+      try {
+        await geturl();
+        if (isMounted) {
+          await checkUserToken();
+        }
+      } catch (err) {
+        console.log(err);
+        if (!isMounted) {
+          return;
+        }
+        clearStoredAuth();
+        setPermissions([]);
+        setIsLoggedIn(false);
+        setPageAllowed(false);
+        setAuthChecked(true);
+        navigate("/Login");
+      }
+    };
+
+    bootstrapAuth();
+
+    const handleConfigUpdated = () => {
+      if (isMounted) {
+        checkUserToken();
+      }
+    };
+
+    window.addEventListener("app:config-updated", handleConfigUpdated);
+
+    return () => {
+      isMounted = false;
+      window.removeEventListener("app:config-updated", handleConfigUpdated);
+    };
     // checkValidLiscense();
-  }, []);
+  }, [checkUserToken, geturl, navigate]);
   return (
     <React.Fragment>
       {
         // isValidLiscense?(isLoggedIn ? <Configuration.Provider value={permissions}> {props.children} </Configuration.Provider>:null):null
         // isLoggedIn ? <Configuration.Provider value={permissions}> {props.children} </ConfigurationContext.Provider>:null
-        isLoggedIn ? (
+        authChecked && isLoggedIn && pageAllowed ? (
           <Configuration.Provider value={permissions}>
-            {props.children}
+            {children}
           </Configuration.Provider>
         ) : null
         // props.children

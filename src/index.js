@@ -41,8 +41,11 @@ import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import RoadCondition from "./RCM/RoadCondition"
 import India2 from "./VidsMap/India2";
+import { setupAxiosAuth } from "./auth";
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
+
+setupAxiosAuth();
 
 root.render(
   <BrowserRouter basename={"/"}>
@@ -85,7 +88,7 @@ root.render(
               <Route
                 path="/Users"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="users">
                     <Navbar />
                     <Users />
                     <Footer />
@@ -95,7 +98,7 @@ root.render(
               <Route
                 path="/NewUser"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="users">
                     <NewUser />
                     <Footer />
                   </ProtectedRoute>
@@ -104,7 +107,7 @@ root.render(
               <Route
                 path="/Usersedit"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="users">
                     <Navbar />
                     <Usersedit />
                     <Footer />
@@ -114,7 +117,7 @@ root.render(
               <Route
                 path="/VidsList"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="camera">
                     <Navbar />
                     <VidsList />
                     <Footer />
@@ -124,7 +127,7 @@ root.render(
               <Route
                 path="/AddCamera"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="camera">
                     <Navbar />
                     <AddCamera />
                     <Footer />
@@ -134,7 +137,7 @@ root.render(
               <Route
                 path="/VidsEdit"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="camera">
                     <VidsEdit />
                     <Footer />
                   </ProtectedRoute>
@@ -143,7 +146,7 @@ root.render(
               <Route
                 path="/cameraConfig"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="camera">
                     <Navbar />
                     <CameraConfig />
                     <Footer />
@@ -163,7 +166,7 @@ root.render(
               <Route
                 path="/Live"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="live_stream">
                     <LLLive />
                     <Footer />
                   </ProtectedRoute>
@@ -172,7 +175,7 @@ root.render(
               <Route
                 path="/Replay"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="replay">
                     <Replay />
                     <Footer />
                   </ProtectedRoute>
@@ -198,7 +201,7 @@ root.render(
               <Route
                 path="/GroupsList"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="camera_group">
                     <GroupsList />
                   </ProtectedRoute>
                 }
@@ -206,7 +209,7 @@ root.render(
               <Route
                 path="/AddGroup"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="camera_group">
                     <Navbar />
                     <AddGroup />
                     <Footer />
@@ -216,7 +219,7 @@ root.render(
               <Route
                 path="/groupEdit"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="camera_group">
                     <Navbar />
                     <GroupEdit />
                     <Footer />
@@ -226,7 +229,7 @@ root.render(
               <Route
                 path="/groupConfig"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="camera_group">
                     <Navbar />
                     <GroupConfig />
                     <Footer />
@@ -236,7 +239,7 @@ root.render(
               <Route
                 path="/Reports"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="reports">
                     <Navbar />
                     <Reports />
                     <Footer />
@@ -256,7 +259,7 @@ root.render(
               <Route
                 path="/usersActivity"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="user_activities">
                     <Navbar />
                     <UserActivity />
                     <Footer />
@@ -277,7 +280,7 @@ root.render(
               <Route
                 path="/Events"
                 element={
-                  <ProtectedRoute>
+                  <ProtectedRoute pageKey="events">
                     <Navbar />
                     <Events />
                     <Footer />
@@ -286,7 +289,14 @@ root.render(
               />
 
               {/* ------------------------------------------------------Graphical DashBoard------------------------------ */}
-              <Route path="/UserRead/:username" element={<UserRead />} />
+              <Route
+                path="/UserRead/:username"
+                element={
+                  <ProtectedRoute pageKey="users">
+                    <UserRead />
+                  </ProtectedRoute>
+                }
+              />
             </Routes>
           </ThemeProvider>
         </EventsProvider>

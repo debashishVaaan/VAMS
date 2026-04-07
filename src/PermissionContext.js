@@ -1,6 +1,7 @@
 // ...existing code...
 import { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { toast } from "react-toastify";
+import { normalizePageAccess } from "./pageAccess";
 const PermissionContext = createContext();
 
 export const PermissionProvider = ({ children }) => {
@@ -80,6 +81,30 @@ export const PermissionProvider = ({ children }) => {
             return [];
         }
     }, [readTempPermissions]);
+
+    const getPageAccess = useCallback(() => {
+        try {
+            const raw = localStorage.getItem("page_access");
+            return normalizePageAccess(raw ? JSON.parse(raw) : []);
+        } catch (e) {
+            try {
+                return normalizePageAccess(localStorage.getItem("page_access"));
+            } catch (err) {
+                console.error("Error reading page_access:", err);
+                return [];
+            }
+        }
+    }, []);
+
+    const hasPageAccess = useCallback((pageKey) => {
+        if (!pageKey) return true;
+        return getPageAccess().includes(pageKey);
+    }, [getPageAccess]);
+
+    const hasAnyPageAccess = useCallback((pageKeys = []) => {
+        const allowedPages = getPageAccess();
+        return (pageKeys || []).some((pageKey) => allowedPages.includes(pageKey));
+    }, [getPageAccess]);
 
     // Check if user has permission for a specific camera and activity
     // activityType: 'view', 'ptz', 'export' etc.
@@ -787,6 +812,9 @@ export const PermissionProvider = ({ children }) => {
         readTempPermissions,
         // Camera-based permission functions
         getCameraAccess,
+        getPageAccess,
+        hasPageAccess,
+        hasAnyPageAccess,
         hasCameraPermission,
         grantTempCameraPermission,
         requestTempCameraPermission,
@@ -795,7 +823,7 @@ export const PermissionProvider = ({ children }) => {
         getPtzLock,
         isPtzLockedForUser,
         onPtzLockEvent,
-    }), [hasPermission, updatePermissions, requestTemporaryPermission, grantTempPermission, revokeTempPermissionById, readTempPermissions, getCameraAccess, hasCameraPermission, grantTempCameraPermission, requestTempCameraPermission, onPermissionEvent, getPtzLock, isPtzLockedForUser, onPtzLockEvent, stateKey]);
+    }), [hasPermission, updatePermissions, requestTemporaryPermission, grantTempPermission, revokeTempPermissionById, readTempPermissions, getCameraAccess, getPageAccess, hasPageAccess, hasAnyPageAccess, hasCameraPermission, grantTempCameraPermission, requestTempCameraPermission, onPermissionEvent, getPtzLock, isPtzLockedForUser, onPtzLockEvent, stateKey]);
 
     return (
         <PermissionContext.Provider value={contextValue}>

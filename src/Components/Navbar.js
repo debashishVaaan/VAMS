@@ -1,26 +1,24 @@
 import React, {
   useEffect,
   useState,
-  useContext,
   useRef,
 } from "react";
+import axios from "axios";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { initFlowbite } from "flowbite";
 import { UserCircleIcon } from "@heroicons/react/24/solid";
 import { BellIcon } from "@heroicons/react/24/outline";
 import { useEvents } from "../EventsContext";
-import { Configuration } from "./Configuration";
 import { usePermission } from "../PermissionContext";
+import { clearStoredAuth } from "../auth";
 
 
 export default function AlternateNav() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [health, setHealth] = useState(localStorage.getItem("health"));
-  const { hasPermission } = usePermission();
+  const { hasPageAccess, hasAnyPageAccess } = usePermission();
   const apiUrl = localStorage.getItem("api");
   const navigate = useNavigate();
-  const config = useContext(Configuration);
-  const permissions = config;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [surveillanceDropdownOpen, setSurveillanceDropdownOpen] =
     useState(false);
@@ -90,11 +88,11 @@ export default function AlternateNav() {
     try {
       // await logActivity(`Logged out`);
 
-      // Clear localStorage
-      localStorage.removeItem("username");
-      localStorage.removeItem("role");
-      localStorage.removeItem("role_rights");
-      localStorage.removeItem("user-token")
+      if (apiUrl) {
+        await axios.post(apiUrl + "auth/logout/").catch(() => {});
+      }
+
+      clearStoredAuth();
 
       // navigate("/Login");
       setTimeout(() => {
@@ -116,6 +114,19 @@ export default function AlternateNav() {
   }, []);
 
   const location = useLocation();
+  const showConfiguration = hasAnyPageAccess([
+    "users",
+    "camera",
+    "camera_group",
+    "user_activities",
+    "health_monitoring",
+  ]);
+  const showSurveillance = hasAnyPageAccess([
+    "live_stream",
+    "replay",
+    "events",
+  ]);
+  const showReports = hasPageAccess("reports");
 
   // Function to determine if a nav link is active
   const isActive = (path) => location.pathname === path;
@@ -382,7 +393,7 @@ export default function AlternateNav() {
               </Link>
               <div className="w-full pt-10 sm:pt-10">
                 <ul className="text-white space-y-1 sm:space-y-0">
-                  {permissions.toString().includes(1) && (
+                  {showConfiguration && (
                     <li>
                       <button
                         onClick={() => masterdropdown(!usersDropdownOpen)}
@@ -408,16 +419,18 @@ export default function AlternateNav() {
                           }`}
                       >
                         <ul className="py-2 text-sm text-gray-700 text-black">
-                          <li>
-                            <Link
-                              onClick={() => setDrawerOpen(false)}
-                              to="/Users"
-                              className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
-                            >
-                              Users
-                            </Link>
-                          </li>
-                          {permissions.toString().includes(2) && (
+                          {hasPageAccess("users") && (
+                            <li>
+                              <Link
+                                onClick={() => setDrawerOpen(false)}
+                                to="/Users"
+                                className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
+                              >
+                                Users
+                              </Link>
+                            </li>
+                          )}
+                          {hasPageAccess("camera") && (
                             <li>
                               <Link
                                 onClick={() => setDrawerOpen(false)}
@@ -428,35 +441,41 @@ export default function AlternateNav() {
                               </Link>
                             </li>
                           )}
-                          <li>
-                            <Link
-                              onClick={() => setDrawerOpen(false)}
-                              to="/AddGroup?tab=groupList"
-                              className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
-                            >
-                              Camera group
-                            </Link>
-                          </li>
-                          <li>
-                            <Link
-                              onClick={() => setDrawerOpen(false)}
-                              to="/usersActivity"
-                              className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
-                            >
-                              User Activities
-                            </Link>
-                          </li>
-                          <li>
-                            <a
-                              onClick={() => setDrawerOpen(false)}
-                              href={health}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
-                            >
-                              Health Monitoring
-                            </a>
-                          </li>
+                          {hasPageAccess("camera_group") && (
+                            <li>
+                              <Link
+                                onClick={() => setDrawerOpen(false)}
+                                to="/AddGroup?tab=groupList"
+                                className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
+                              >
+                                Camera group
+                              </Link>
+                            </li>
+                          )}
+                          {hasPageAccess("user_activities") && (
+                            <li>
+                              <Link
+                                onClick={() => setDrawerOpen(false)}
+                                to="/usersActivity"
+                                className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
+                              >
+                                User Activities
+                              </Link>
+                            </li>
+                          )}
+                          {hasPageAccess("health_monitoring") && health && (
+                            <li>
+                              <a
+                                onClick={() => setDrawerOpen(false)}
+                                href={health}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
+                              >
+                                Health Monitoring
+                              </a>
+                            </li>
+                          )}
                           {/* {permissions.toString().includes(3) && (
                             <li>
                               <Link
@@ -473,7 +492,7 @@ export default function AlternateNav() {
                     </li>
                   )}
 
-                  {permissions.toString().includes(2) && (
+                  {showSurveillance && (
                     <li>
                       <button
                         onClick={() =>
@@ -501,34 +520,39 @@ export default function AlternateNav() {
                           }`}
                       >
                         <ul className="py-2 text-sm text-gray-700 text-black">
-                          <li>
-                            <Link
-                              onClick={() => setDrawerOpen(false)}
-                              to="/live"
-                              className="block px-4 py-2 hover:bg-gray-900 hover:text-white"
-                            >
-                              Live Stream
-                            </Link>
-                          </li>
-                          <li>
-                            {/* !hasPermission("replay", "video replay") ? "#" :  */}
-                            <Link
-                              onClick={() => setDrawerOpen(false)}
-                              to="/Replay"
-                              className="block px-4 py-2 hover:bg-gray-900 hover:text-white"
-                            >
-                              Replay
-                            </Link>
-                          </li>
-                          <li>
-                            <Link
-                              onClick={() => setDrawerOpen(false)}
-                              to="/Events"
-                              className="block px-4 py-2 hover:bg-gray-900 hover:text-white"
-                            >
-                              Events
-                            </Link>
-                          </li>
+                          {hasPageAccess("live_stream") && (
+                            <li>
+                              <Link
+                                onClick={() => setDrawerOpen(false)}
+                                to="/live"
+                                className="block px-4 py-2 hover:bg-gray-900 hover:text-white"
+                              >
+                                Live Stream
+                              </Link>
+                            </li>
+                          )}
+                          {hasPageAccess("replay") && (
+                            <li>
+                              <Link
+                                onClick={() => setDrawerOpen(false)}
+                                to="/Replay"
+                                className="block px-4 py-2 hover:bg-gray-900 hover:text-white"
+                              >
+                                Replay
+                              </Link>
+                            </li>
+                          )}
+                          {hasPageAccess("events") && (
+                            <li>
+                              <Link
+                                onClick={() => setDrawerOpen(false)}
+                                to="/Events"
+                                className="block px-4 py-2 hover:bg-gray-900 hover:text-white"
+                              >
+                                Events
+                              </Link>
+                            </li>
+                          )}
                           {/* --------------------------------------Graphical Dashboard Or Charts ------------------------------------------- */}
                           {/* <li>
                               <Link
@@ -545,7 +569,7 @@ export default function AlternateNav() {
                       </div>
                     </li>
                   )}
-                  {permissions.toString().includes(2) && (
+                  {showReports && (
                     <li>
                       <Link to="/Reports">
                         <button

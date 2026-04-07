@@ -6,9 +6,11 @@ import React, {
   useCallback,
   useState,
 } from "react";
+import axios from "axios";
 import { useNavigate, useLocation } from "react-router-dom";
 
 import "./UserActivityContext.css";
+import { clearStoredAuth } from "./auth";
 
 const UserActivityContext = createContext();
 
@@ -48,7 +50,11 @@ export const UserActivityProvider = ({ children }) => {
   const handleLogout = useCallback(() => {
     clearTimersAndState();
     setShowWarning(false);
-    localStorage.removeItem("user-token");
+    const apiUrl = localStorage.getItem("api");
+    if (apiUrl) {
+      axios.post(apiUrl + "auth/logout/").catch(() => {});
+    }
+    clearStoredAuth();
     navigate("/Login", { replace: true });
   }, [navigate]);
 

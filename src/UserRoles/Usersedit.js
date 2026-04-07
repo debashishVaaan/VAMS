@@ -1,45 +1,48 @@
-import React, { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import React, { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate, Link } from "react-router-dom";
 import axios from "axios";
-import { Link } from "react-router-dom";
-import UserRights from "./UserRights";
-import "../UserRoles/Usersedit.css";
 import { FaUsersRectangle } from "react-icons/fa6";
 import { BiSolidHide, BiShow } from "react-icons/bi";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { logActivity } from "../logActivity";
 import Messidata from "../messidata";
-import { useEffect } from "react";
+import { PAGE_ACCESS_OPTIONS, normalizePageAccess, serializePageAccess } from "../pageAccess";
+import "../UserRoles/Usersedit.css";
 
 function Usersedit() {
   const apiUrl = localStorage.getItem("api");
-  const api = localStorage.getItem("api_node");
+  const apiNode = localStorage.getItem("api_node");
   const url = apiUrl + "users/";
-  const role = localStorage.getItem("role");
-  // const url = "http://192.168.0.165:8000/equipments";
-
   const location = useLocation();
   const navigate = useNavigate();
-  const [testData, setTestData] = useState(location.state.data);
-  const username = testData.username;
-  const [name, setName] = useState(testData.fullname);
-  const [rolename, setRolename] = useState(testData.role_name);
+  const initialData = useMemo(() => location.state?.data || {}, [location.state]);
+
+  const [testData] = useState(initialData);
+  const [name, setName] = useState(initialData.fullname || "");
+  const [rolename, setRolename] = useState(initialData.role_name || "");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState(testData.password);
+  const [password, setPassword] = useState("");
   const [cameras, setCameras] = useState([]);
   const [cameraSearch, setCameraSearch] = useState("");
-
-  const [selectedCameras, setSelectedCameras] = useState(testData.camera_access ? testData.camera_access.split(",") : []);
-  console.log("Selected Cameras:", selectedCameras);
-  // State to control active tab
+  const [selectedCameras, setSelectedCameras] = useState(
+    initialData.camera_access ? initialData.camera_access.split(",").map((cam) => cam.trim()).filter(Boolean) : []
+  );
+  const [selectedPages, setSelectedPages] = useState(
+    normalizePageAccess(initialData.page_access)
+  );
   const [activeTab, setActiveTab] = useState("editUser");
+  const [activeSection, setActiveSection] = useState("userInfo");
   const [passwordVisible, setPasswordVisible] = useState(false);
 
-  const togglePasswordVisibility = () => {
-    setPasswordVisible(!passwordVisible);
-  };
+  const username = initialData.username;
+
+  useEffect(() => {
+    if (!username) {
+      navigate("/Users");
+    }
+  }, [navigate, username]);
 
   useEffect(() => {
     async function getCamerasList() {
@@ -48,7 +51,6 @@ function Usersedit() {
         const list = [];
         if (groupData && groupData.data && Array.isArray(groupData.data)) {
           groupData.data.forEach((group) => {
-            // Some responses have `all_cameras`, others may have `all_cameras_group`
             if (group.all_cameras_group) {
               const devices = group.all_cameras || [];
               if (Array.isArray(devices)) {
@@ -63,17 +65,22 @@ function Usersedit() {
         }
         setCameras(list);
       } catch (e) {
-        console.log('Error fetching camera groups:', e);
+        console.log("Error fetching camera groups:", e);
       }
     }
+
     getCamerasList();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [apiUrl]);
 
+  const togglePasswordVisibility = () => {
+    setPasswordVisible(!passwordVisible);
+  };
 
-  const toggleCameraSelection = (name) => {
+  const toggleCameraSelection = (cameraName) => {
     setSelectedCameras((prev) =>
-      prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]
+      prev.includes(cameraName)
+        ? prev.filter((name) => name !== cameraName)
+        : [...prev, cameraName]
     );
   };
 
@@ -81,64 +88,64 @@ function Usersedit() {
     cam.name.toLowerCase().includes(cameraSearch.trim().toLowerCase())
   );
 
-  const selectAllFiltered = () => {
-    const filteredNames = filteredCameras.map((c) => c.name);
-    setSelectedCameras((prev) => {
-      const set = new Set(prev);
-      filteredNames.forEach((name) => set.add(name));
-      return Array.from(set);
-    });
+  const selectAllFilteredCameras = () => {
+    const filteredNames = filteredCameras.map((camera) => camera.name);
+    setSelectedCameras((prev) => Array.from(new Set([...prev, ...filteredNames])));
   };
 
-  const clearAllFiltered = () => {
-    const filteredNames = new Set(filteredCameras.map((c) => c.name));
+  const clearFilteredCameras = () => {
+    const filteredNames = new Set(filteredCameras.map((camera) => camera.name));
     setSelectedCameras((prev) => prev.filter((name) => !filteredNames.has(name)));
   };
 
+  const togglePageSelection = (pageKey) => {
+    setSelectedPages((prev) =>
+      prev.includes(pageKey)
+        ? prev.filter((key) => key !== pageKey)
+        : [...prev, pageKey]
+    );
+  };
 
+  const selectAllPages = () => {
+    setSelectedPages(PAGE_ACCESS_OPTIONS.map(({ key }) => key));
+  };
 
-  function editUser(e) {
-    e.preventDefault();
+  const clearAllPages = () => {
+    setSelectedPages([]);
+  };
+
+  const editUser = (event) => {
+    event.preventDefault();
 
     const data = {
-      password: address,
-      username: username,
+      username,
       fullname: name,
       role_name: rolename,
       camera_access: rolename === "admin" ? testData.camera_access : selectedCameras.join(","),
-      // camera_access: selectedCameras.filter((c) => !testData.camera_access.includes(c)).join(","), //camera not in testData.camera_access
+      page_access: serializePageAccess(selectedPages),
     };
-    console.log("before", data);
-    axios.get(url).then((response) => {
-      console.log("feth", response.data);
-    });
-    // Calculate changes
+
+    if (password.trim()) {
+      data.password = password;
+    }
+
     const changes = {};
-    for (const key in data) {
-      if (testData[key] !== data[key]) {
+    Object.keys(data).forEach((key) => {
+      if ((testData[key] || "") !== (data[key] || "")) {
         changes[key] = {
           oldValue: testData[key],
           newValue: data[key],
         };
       }
-    }
-
-    console.log("Detected Changes:", changes); // Debugging changes
+    });
 
     axios
       .put(url, data)
       .then((response) => {
-        console.log("put", data);
-        console.log("response", response);
-
-
         if (response.status === 201 || response.status === 200) {
           toast.success("User Edit successful");
-          // If there are changes, log them
-          if (Object.keys(changes).length > 0) {
-            console.log("Detected Changes:", changes);
 
-            // Send the log activity with detailed changes
+          if (Object.keys(changes).length > 0) {
             logActivity(
               `User Updated: Changes - ${Object.keys(changes)
                 .map(
@@ -148,37 +155,36 @@ function Usersedit() {
                 .join(", ")}`
             );
           }
-          navigate("/Users");
-        }
-        if (changes.camera_access) {
-          try {
+
+          if (changes.camera_access && apiNode) {
             const camsRaw = data.camera_access || "";
-            // normalize to array
             const camsArray = Array.isArray(camsRaw)
               ? camsRaw
               : typeof camsRaw === "string" && camsRaw.trim().length > 0
-                ? camsRaw.split(",").map((c) => c.trim()).filter((c) => c.length > 0)
+                ? camsRaw.split(",").map((cam) => cam.trim()).filter(Boolean)
                 : [];
 
-            axios.post(api + "user_camera_access", {
-              username: username,
-              cameras: camsArray
-            }).then(() => {
-              toast.success("User camera access update broadcasted");
-            }).catch((err) => {
-              console.warn("user_camera_access API failed", err);
-              toast.error("Failed to broadcast camera access update");
-            });
-          } catch (err) {
-            console.error("Failed preparing user_camera_access payload", err);
+            axios
+              .post(apiNode + "user_camera_access", {
+                username,
+                cameras: camsArray,
+              })
+              .then(() => {
+                toast.success("User camera access update broadcasted");
+              })
+              .catch((err) => {
+                console.warn("user_camera_access API failed", err);
+                toast.error("Failed to broadcast camera access update");
+              });
           }
-        }
 
+          navigate("/Users");
+        }
       })
       .catch((err) => {
         console.log(err);
       });
-  }
+  };
 
   return (
     <>
@@ -191,141 +197,150 @@ function Usersedit() {
           </h1>
         </div>
       </header>
-      {/* Tab Buttons */}
+
       <div className="flex border-b border-gray-300 items-center">
         <button
           onClick={() => setActiveTab("editUser")}
-          className={`py-2 px-4 focus:outline-none ${activeTab === "editUser"
-            ? "border-b-2 border-blue-500 text-blue-500"
-            : "text-gray-500"
-            }`}
+          className={`py-2 px-4 focus:outline-none ${activeTab === "editUser" ? "border-b-2 border-blue-500 text-blue-500" : "text-gray-500"}`}
         >
           User Edit
         </button>
         <button
           onClick={() => setActiveTab("userRights")}
-          className={`py-2 px-4 focus:outline-none ${activeTab === "userRights"
-            ? "border-b-2 border-blue-500 text-blue-500"
-            : "text-gray-500"
-            }`}
+          className={`py-2 px-4 focus:outline-none ${activeTab === "userRights" ? "border-b-2 border-blue-500 text-blue-500" : "text-gray-500"}`}
         >
           User Rights
         </button>
       </div>
-      {/* Conditional Rendering Based on Active Tab */}
+
       {activeTab === "editUser" && (
         <div className="bg-gray-100 flex items-center justify-center py-3 px-4 editWrapper overflow-y-auto">
           <div className="bg-white shadow-lg rounded-lg px-8 py-6 editinner">
             <h1 className="text-base sm:text-lg md:text-xl lg:text-2xl font-semibold text-gray-800 text-center mb-6">
               Edit User
             </h1>
+
+            <div className="flex border-b border-gray-200 mb-6 overflow-x-auto">
+              <button
+                type="button"
+                onClick={() => setActiveSection("userInfo")}
+                className={`px-4 py-2 text-sm font-medium whitespace-nowrap ${activeSection === "userInfo" ? "border-b-2 border-blue-600 text-blue-600" : "text-gray-500"}`}
+              >
+                User Info
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection("cameraAccess")}
+                className={`px-4 py-2 text-sm font-medium whitespace-nowrap ${activeSection === "cameraAccess" ? "border-b-2 border-blue-600 text-blue-600" : "text-gray-500"}`}
+              >
+                Camera Access
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSection("pageAccess")}
+                className={`px-4 py-2 text-sm font-medium whitespace-nowrap ${activeSection === "pageAccess" ? "border-b-2 border-blue-600 text-blue-600" : "text-gray-500"}`}
+              >
+                Page Access
+              </button>
+            </div>
+
             <form className="space-y-6">
-              {/* First Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8 px-4 sm:px-6 lg:px-8 ">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700">
-                    Full Name
-                  </label>
-                  <input
-                    className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </div>
+              {activeSection === "userInfo" && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8 px-4 sm:px-6 lg:px-8">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700">
+                        Full Name
+                      </label>
+                      <input
+                        className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                        type="text"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700">
-                    Email
-                  </label>
-                  <input
-                    className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700">
+                        Email
+                      </label>
+                      <input
+                        className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                    </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700">
-                    Username
-                  </label>
-                  <input
-                    className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md bg-gray-100 cursor-not-allowed sm:text-sm"
-                    type="text"
-                    value={username}
-                    readOnly
-                  />
-                </div>
-              </div>
-
-              {/* Second Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8 px-4 sm:px-6 lg:px-8">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700">
-                    Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                      type={passwordVisible ? "text" : "password"}
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                    />
-                    <span
-                      className="absolute right-3 top-2 cursor-pointer text-gray-700"
-                      onClick={togglePasswordVisibility}
-                    >
-                      {address &&
-                        (passwordVisible ? (
-                          <BiShow size={20} />
-                        ) : (
-                          <BiSolidHide size={20} />
-                        ))}
-                    </span>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700">
+                        Username
+                      </label>
+                      <input
+                        className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md bg-gray-100 cursor-not-allowed sm:text-sm"
+                        type="text"
+                        value={username || ""}
+                        readOnly
+                      />
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700">
-                    Phone
-                  </label>
-                  <input
-                    className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                  />
-                </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-3 gap-4 sm:gap-6 lg:gap-8 px-4 sm:px-6 lg:px-8">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700">
+                        Password
+                      </label>
+                      <div className="relative">
+                        <input
+                          className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                          type={passwordVisible ? "text" : "password"}
+                          value={password}
+                          placeholder="Leave blank to keep current password"
+                          onChange={(e) => setPassword(e.target.value)}
+                        />
+                        <span
+                          className="absolute right-3 top-2 cursor-pointer text-gray-700"
+                          onClick={togglePasswordVisibility}
+                        >
+                          {password && (passwordVisible ? <BiShow size={20} /> : <BiSolidHide size={20} />)}
+                        </span>
+                      </div>
+                    </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700">
-                    Role Name
-                  </label>
-                  <select
-                    className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                    value={rolename}
-                    required
-                    onChange={(e) => setRolename(e.target.value)}
-                  >
-                    <option value="">Choose here</option>
-                    <option value="admin">Admin</option>
-                    <option value="supervisor">Supervisor</option>
-                    <option value="operator">Operator</option>
-                    {/* <option value="ATMS Supervisor">ATMS Supervisor</option>
-                    <option value="Authority Engineer">
-                      Authority Engineer
-                    </option>
-                    <option value="CSO">CSO</option>
-                    <option value="ECB Operator">ECB Operator</option>
-                    <option value="Enforcement Team">Enforcement Team</option>
-                    <option value="EPC Contractor">EPC Contractor</option>
-                    <option value="NCCL Safety Team">NCCL Safety Team</option> */}
-                  </select>
-                </div>
-              </div>
-              <div>
-                <div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700">
+                        Phone
+                      </label>
+                      <input
+                        className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700">
+                        Role Name
+                      </label>
+                      <select
+                        className="mt-1 block w-full px-3 py-1 sm:py-1 md:py-1 lg:py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+                        value={rolename}
+                        required
+                        onChange={(e) => setRolename(e.target.value)}
+                      >
+                        <option value="">Choose here</option>
+                        <option value="admin">Admin</option>
+                        <option value="supervisor">Supervisor</option>
+                        <option value="operator">Operator</option>
+                      </select>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {activeSection === "cameraAccess" && (
+                <div className="px-4 sm:px-6 lg:px-8">
                   <label className="block text-sm font-medium text-gray-700">
                     Select Cameras
                   </label>
@@ -340,14 +355,14 @@ function Usersedit() {
                       />
                       <button
                         type="button"
-                        onClick={selectAllFiltered}
+                        onClick={selectAllFilteredCameras}
                         className="px-3 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 text-sm"
                       >
                         Select All
                       </button>
                       <button
                         type="button"
-                        onClick={clearAllFiltered}
+                        onClick={clearFilteredCameras}
                         className="px-3 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 text-sm"
                       >
                         Clear
@@ -376,9 +391,51 @@ function Usersedit() {
                   </div>
                   <p className="text-sm text-gray-500 mt-2">Selected: {selectedCameras.length}</p>
                 </div>
-              </div>
+              )}
 
-              {/* Buttons */}
+              {activeSection === "pageAccess" && (
+                <div className="px-4 sm:px-6 lg:px-8">
+                  <label className="block text-sm font-medium text-gray-700">
+                    Select Pages
+                  </label>
+                  <div className="mt-1">
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={selectAllPages}
+                        className="px-3 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 text-sm"
+                      >
+                        Select All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={clearAllPages}
+                        className="px-3 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 text-sm"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    <div className="mt-2 border border-gray-300 rounded-lg p-2 max-h-44 overflow-auto">
+                      {PAGE_ACCESS_OPTIONS.map((page) => (
+                        <label
+                          key={page.key}
+                          className="flex items-center gap-2 p-1 hover:bg-gray-50 rounded"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selectedPages.includes(page.key)}
+                            onChange={() => togglePageSelection(page.key)}
+                            className="h-4 w-4"
+                          />
+                          <span className="text-sm">{page.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-sm text-gray-500 mt-2">Selected: {selectedPages.length}</p>
+                </div>
+              )}
+
               <div className="flex justify-center space-x-4">
                 <button
                   className="bg-blue-600 text-white font-semibold py-1.5 px-4 rounded-md shadow hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -400,8 +457,8 @@ function Usersedit() {
           </div>
         </div>
       )}
+
       {activeTab === "userRights" && <Messidata />}
-      {/* Render UserRights component when the tab is active */}
     </>
   );
 }

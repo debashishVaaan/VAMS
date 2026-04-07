@@ -73,6 +73,11 @@ import { VscLayoutPanelLeft } from "react-icons/vsc";
 import { useEvents } from "../EventsContext";
 import PermissionRequestModal from "../Components/PermissionRequestModal";
 
+const STREAM_POSTER_STATUS = {
+  IDLE: "idle",
+  LOADING: "loading",
+  OFFLINE: "offline",
+};
 
 export default function LLLive() {
   const [motioncamera, setmotioncamera] = useState("");
@@ -674,6 +679,11 @@ export default function LLLive() {
   const [wideDynamicRange, setDynamicRange] = useState(false);
   const [whiteBalance, setWhiteBalance] = useState(false);
   var hlsArr = useRef([]);
+  const streamPosterStatus = useRef(
+    new Array(226).fill(STREAM_POSTER_STATUS.IDLE)
+  );
+  const streamLoadAttempts = useRef([]);
+  const streamSlotUrl = useRef([]);
   // const [showModal, setShowModal] = useState(false)
   // const [hlsArr, setHlsArr] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}]);
   const [startStopRecording, setStartStopRecording] = useState(new Array(226).fill(true));
@@ -699,6 +709,78 @@ export default function LLLive() {
   useEffect(() => {
     cameraAccessListRef.current = cameraAccessList || [];
   }, [cameraAccessList]);
+
+  const idlePoster =
+    process.env.PUBLIC_URL +
+    (darkMode != "false" ? "/dark-load.jpeg" : "/vid-load.png");
+  const loadingPoster = `${process.env.PUBLIC_URL}/stream-poster-loading.svg`;
+  const offlinePoster = `${process.env.PUBLIC_URL}/stream-poster-offline.svg`;
+
+  function resolvePosterForStatus(status) {
+    if (status === STREAM_POSTER_STATUS.OFFLINE) {
+      return offlinePoster;
+    }
+    if (status === STREAM_POSTER_STATUS.LOADING) {
+      return loadingPoster;
+    }
+    return idlePoster;
+  }
+
+  function syncPosterToVideo(index, status) {
+    const videoElement = document.getElementById("hls-" + parseInt(index));
+    if (videoElement) {
+      videoElement.setAttribute("poster", resolvePosterForStatus(status));
+    }
+  }
+
+  function setStreamPoster(index, status) {
+    if (streamPosterStatus.current[index] === status) {
+      syncPosterToVideo(index, status);
+      return;
+    }
+    streamPosterStatus.current[index] = status;
+    syncPosterToVideo(index, status);
+  }
+
+  function markStreamLoading(index, streamUrl, { resetAttempts = false } = {}) {
+    const isSameStream = streamSlotUrl.current[index] === streamUrl;
+    if (resetAttempts || !isSameStream || !streamLoadAttempts.current[index]) {
+      streamLoadAttempts.current[index] = 1;
+    }
+    streamSlotUrl.current[index] = streamUrl;
+    setStreamPoster(index, STREAM_POSTER_STATUS.LOADING);
+  }
+
+  function resetStreamPosterState(index) {
+    streamLoadAttempts.current[index] = 0;
+    streamSlotUrl.current[index] = null;
+    setStreamPoster(index, STREAM_POSTER_STATUS.IDLE);
+  }
+
+  function getPosterForSlot(index) {
+    return resolvePosterForStatus(streamPosterStatus.current[index]);
+  }
+
+  function waitForPosterPaint() {
+    return new Promise((resolve) => {
+      if (
+        typeof window !== "undefined" &&
+        typeof window.requestAnimationFrame === "function"
+      ) {
+        window.requestAnimationFrame(() => resolve());
+        return;
+      }
+      setTimeout(resolve, 0);
+    });
+  }
+
+  useEffect(() => {
+    for (let i = 0; i < 226; i++) {
+      if (streamPosterStatus.current[i] === STREAM_POSTER_STATUS.IDLE) {
+        syncPosterToVideo(i, STREAM_POSTER_STATUS.IDLE);
+      }
+    }
+  }, [darkMode]);
   function handleRotateModal() {
     setShowRotateModal(true);
   }
@@ -777,8 +859,9 @@ export default function LLLive() {
     }
   }
 
-  async function createHLS(url, vid, i) {
+  async function createHLS(url, vid, i, options = {}) {
     try {
+      markStreamLoading(i, url, options);
       metadata.current[i] = false;
       waitOrPlay.current[i] = "l";
       checkWaitOrPlay.current[i] = Date.now();
@@ -835,6 +918,58 @@ export default function LLLive() {
       console.log(e);
     }
 
+  }
+
+  function getReloadContext(index) {
+    const existingUrl = hlsArr.current[index]?.url;
+    const existingVideo = hlsArr.current[index]?.video;
+    const savedPath = sessionStorage.getItem("hls-" + parseInt(index));
+
+    return {
+      url: existingUrl || (savedPath ? wsUrl + savedPath : null),
+      video:
+        existingVideo || document.getElementById("hls-" + parseInt(index)),
+    };
+  }
+
+  function destroyPlayerInstance(index) {
+    try {
+      const player = hlsArr.current[index]?.hls;
+      if (player) {
+        player.detachMediaElement?.();
+        player.unload?.();
+        player.destroy?.();
+      }
+    } catch (e) {
+      console.log(e);
+    }
+  }
+
+  async function restartStreamAtIndex(index, { resetAttempts = true } = {}) {
+    const { url, video } = getReloadContext(index);
+    if (!url || !video) {
+      return;
+    }
+
+    markStreamLoading(index, url, { resetAttempts });
+    waitOrPlay.current[index] = "l";
+    checkWaitOrPlay.current[index] = Date.now();
+    videoLoaded.current[index] = true;
+    video.load();
+    await waitForPosterPaint();
+
+    destroyPlayerInstance(index);
+
+    if (hlsArr.current[index]) {
+      hlsArr.current[index] = {
+        ...hlsArr.current[index],
+        hls: null,
+        url,
+        video,
+      };
+    }
+
+    await createHLS(url, video, index, { resetAttempts });
   }
 
   const container = useRef(null);
@@ -1008,6 +1143,9 @@ export default function LLLive() {
 
         const video = hlsArr.current[i].video;
         checkingInterval.current[i] = setInterval(() => {
+          if (streamPosterStatus.current[i] === STREAM_POSTER_STATUS.OFFLINE) {
+            return;
+          }
           // console.log((document.getElementById("cen-"+(i)).innerText+" status is "+(Date.now() - checkWaitOrPlay.current[i])))
           // if (waitOrPlay.current[i] == 'l' && (Date.now() - checkWaitOrPlay.current[i]) >= 2500) {
           //         hlsArr.current[i].hls.unload()
@@ -1023,6 +1161,35 @@ export default function LLLive() {
             Date.now() - checkWaitOrPlay.current[i] >= 2500
           ) {
             try {
+              const currentAttempts = streamLoadAttempts.current[i] || 1;
+
+              if (currentAttempts >= 3) {
+                waitOrPlay.current[i] = "o";
+                setStreamPoster(i, STREAM_POSTER_STATUS.OFFLINE);
+
+                try {
+                  hlsArr.current[i]?.hls?.detachMediaElement?.();
+                  hlsArr.current[i]?.hls?.unload?.();
+                  hlsArr.current[i]?.hls?.destroy?.();
+                } catch (destroyError) {
+                  console.log(destroyError);
+                }
+
+                if (video) {
+                  video.removeAttribute("src");
+                  video.load();
+                }
+
+                if (hlsArr.current[i]) {
+                  hlsArr.current[i] = {
+                    ...hlsArr.current[i],
+                    hls: null,
+                  };
+                }
+                return;
+              }
+
+              streamLoadAttempts.current[i] = currentAttempts + 1;
               hlsArr.current[i].hls.detachMediaElement();
               hlsArr.current[i].hls.unload();
               hlsArr.current[i].hls.destroy();
@@ -1302,6 +1469,8 @@ export default function LLLive() {
 
     waitOrPlay.current[numid] = "p";
     checkWaitOrPlay.current[numid] = Date.now();
+    streamLoadAttempts.current[numid] = 0;
+    setStreamPoster(numid, STREAM_POSTER_STATUS.IDLE);
     // console.log(hlsArr.current[numid].hls.buffered.end)
   }
 
@@ -1385,7 +1554,7 @@ export default function LLLive() {
         document.getElementById("id-" + parseInt(i)).innerText = sessionStorage.getItem("id-" + i)
         const url = wsUrl + sessionStorage.getItem("hls-" + i);
         console.log("url is " + url);
-        createHLS(url, video, i);
+        createHLS(url, video, i, { resetAttempts: true });
         const angle = sessionStorage.getItem(parseInt(i) + "-angle");
         const scale = sessionStorage.getItem(parseInt(i) + "-scale");
         console.log(angle + " " + scale);
@@ -1704,39 +1873,52 @@ export default function LLLive() {
     };
   }, [eventPopUp, connect]);
 
-  const config = {
-    // enableWorker: true,
-    // enableWorkerForMSE: true,
-    // stashInitialSize:'720KB',
-    isLive: true,
-    liveBufferLatencyChasing: true,
-    liveBufferLatencyChasingOnPaused: true,
-    // enableStashBuffer: false,
-    liveBufferLatencyMaxLatency: 5,//2.5, //0.7 // only value that controls stalls
-    liveBufferLatencyMinRemain: 0.01,//1.5, //0.3 //0.2
+const config = {
+    enableWorker: true,
+    enableWorkerForMSE: true,
+    
+    // 1. Buffer Floor (Crucial for stutter fix)
+    // VLC likely buffers 1s+. We need to match that to survive network jitter.
+    // 0.3s is too low if your keyframe interval (GOP) is large.
+    liveBufferLatencyMinRemain: 1.5, // Increase to 1.5s (or 2.0s if still stuttering)
+
+    // 2. Latency Ceiling
+    // Give the player room to drift before forcing a jump.
+    // If this is too close to MinRemain, the player constantly fights to catch up.
+    liveBufferLatencyMaxLatency: 3.5, 
+
+    // 3. Smooth Catch-up
     liveSync: true,
-    liveSyncMaxLatency: 0.1,//2.5, //0.5
-    liveSyncTargetLatency: 0,//1.5, //0.3
+    liveSyncTargetLatency: 2.0, // Aim for ~2s stable latency
+    liveSyncMaxLatency: 4.0,    // Start speeding up if we drift past 4s
+    liveSyncPlaybackRate: 1.1,  // Gentle speedup (10%) to avoid robotic audio/video glitches
 
-    liveSyncPlaybackRate: 1.333,
-
-    // deferLoadAfterSourceOpen: false,
+    // 4. Startup Stability
+    enableStashBuffer: true,
+    stashInitialSize: 384 * 1024, // 384KB (Standard default) - helps initial stream analysis
+    
+    // 5. Memory & Loading
+    isLive: true,
+    lazyLoad: false,              // Disable lazy load to prevent pausing requests
     autoCleanupSourceBuffer: true,
-    autoCleanupMaxBackwardDuration: 7,
-    autoCleanupMinBackwardDuration: 6,
-  };
+    autoCleanupMaxBackwardDuration: 30, // Keep more history to avoid GC trashing
+    autoCleanupMinBackwardDuration: 15,
+};
 
   async function addVideo(event) {
     console.log("event.target.value = " + event.target.innerText);
+    const selectedCamera = event.target.innerText;
+    const url = wsUrl + ports.current[selectedCamera] + selectedCamera;
+
     // cameraSet.add(event.target.innerText)
-    rotateList.current.push(event.target.innerText);
+    rotateList.current.push(selectedCamera);
     sessionStorage.setItem(
       "hls-" + parseInt(videoCount),
-      ports.current[event.target.innerText] + event.target.innerText
+      ports.current[selectedCamera] + selectedCamera
     );
     sessionStorage.setItem(
       "id-" + parseInt(videoCount),
-      "(" + idmap.current[event.target.innerText] + ")"
+      "(" + idmap.current[selectedCamera] + ")"
     );
 
     if (videoLoaded.current[videoCount]) {
@@ -1746,8 +1928,6 @@ export default function LLLive() {
       // }
       // removeVideo(videoCount)
       document.getElementById("hls-" + parseInt(videoCount)).controls = false;
-      var url =
-        wsUrl + ports.current[event.target.innerText] + event.target.innerText;
       try {
         hlsArr.current[videoCount].hls.unload();
         hlsArr.current[videoCount].hls.detachMediaElement();
@@ -1764,6 +1944,9 @@ export default function LLLive() {
       //   hlsArr.current[videoCount].hls = new Hls(config)
       //   hlsArr.current[videoCount].hls.loadSource(url)
       //   hlsArr.current[videoCount].hls.attachMedia(document.getElementById('hls-' + parseInt(videoCount)))
+      markStreamLoading(videoCount, url, { resetAttempts: true });
+      document.getElementById("hls-" + parseInt(videoCount)).load();
+      await waitForPosterPaint();
       createHLS(
         url,
         document.getElementById("hls-" + parseInt(videoCount)),
@@ -1772,9 +1955,9 @@ export default function LLLive() {
       // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
 
       document.getElementById("cen-" + parseInt(videoCount)).innerText =
-        event.target.innerText;
+        selectedCamera;
       document.getElementById("id-" + parseInt(videoCount)).innerText =
-        "(" + idmap.current[event.target.innerText] + ")";
+        "(" + idmap.current[selectedCamera] + ")";
       setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)));
       return;
     }
@@ -1783,16 +1966,17 @@ export default function LLLive() {
     // var hls = new Hls(config)
     var video = document.getElementById("hls-" + parseInt(videoCount));
     const center = document.getElementById("cen-" + parseInt(videoCount));
-    document.getElementById("id-" + parseInt(videoCount)).innerText = "(" + idmap.current[event.target.innerText] + ")";
-    center.innerText = event.target.innerText;
+    document.getElementById("id-" + parseInt(videoCount)).innerText = "(" + idmap.current[selectedCamera] + ")";
+    center.innerText = selectedCamera;
     console.log(
       "text = " +
       document.getElementById("cen-" + parseInt(videoCount)).innerText
     );
 
     console.log("video id = " + "hls-" + parseInt(videoCount));
-    var url =
-      wsUrl + ports.current[event.target.innerText] + event.target.innerText;
+    markStreamLoading(videoCount, url, { resetAttempts: true });
+    video.load();
+    await waitForPosterPaint();
     await createHLS(url, video, videoCount);
     setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)));
   }
@@ -1888,53 +2072,11 @@ export default function LLLive() {
 
   async function reloadVideo(i) {
     if (videoLoaded.current[i]) {
-      // if (waitOrPlay.current[i] == 'l' && (Date.now() - checkWaitOrPlay.current[i]) <= 5000) {
-      //     console.log("returning right now ")
-      //     return
-      // }
-      // const center = document.getElementById('cen-' + parseInt(i))
-      // const innertext = center.innerText
-      const url = hlsArr.current[i].url;
-      const video = hlsArr.current[i].video;
-      // removeVideo(i)
       try {
-        // hlsArr.current[i].hls.unload()
-        // hlsArr.current[i].hls.load()
-        // hlsArr.current[i].hls.play().catch(err=>{
-        //     console.log(err)
-        //     hlsArr.current[i].hls.pause()
-        //     hlsArr.current[i].hls.currentTime = 0
-        //     // hlsArr.current[i].hls.play()
-        //     // reloadVideo(i)
-        //     setTimeout(() => {
-        //         reloadVideo(i)
-        //     }, 250);
-        // })
-
-        // if(waitOrPlay.current[i]=='l'){
-        hlsArr.current[i].hls.detachMediaElement();
-        hlsArr.current[i].hls.unload();
-        hlsArr.current[i].hls.destroy();
-        await createHLS(url, video, i);
-
-        // }
-        // else{
-        //     hlsArr.current[i].hls.unload()
-        //     hlsArr.current[i].hls.load()
-        //     hlsArr.current[i].hls.play().catch(err=>{
-        //         console.log(err)
-        //         setTimeout(() => {
-        //             reloadVideo(i)
-        //         }, 250);
-        //     })
-
-        // }
-
-        // hlsArr.current[i].hls.attachMediaElement(video)
+        await restartStreamAtIndex(i, { resetAttempts: true });
       } catch (e) {
         console.log(e);
       }
-      // document.getElementById('cen-' + parseInt(i)).innerText = innertext
     }
   }
 
@@ -1974,6 +2116,7 @@ export default function LLLive() {
         //   return tempArr;
         // })
         hlsArr.current[videoC] = {};
+        resetStreamPosterState(videoC);
         sessionremove(videoC);
         return;
       } catch (e) {
@@ -2543,8 +2686,19 @@ export default function LLLive() {
 
   function removeAll() {
     rotateList.current = [];
-    for (let i = 0; i < 225; i++) {
+    for (let i = 0; i <= 225; i++) {
       removeVideo(i);
+      videoLoaded.current[i] = false;
+      hlsArr.current[i] = {};
+      resetStreamPosterState(i);
+      const center = document.getElementById("cen-" + parseInt(i));
+      const idEl = document.getElementById("id-" + parseInt(i));
+      if (center) center.innerText = "";
+      if (idEl) idEl.innerText = "";
+      sessionStorage.removeItem("hls-" + parseInt(i));
+      sessionStorage.removeItem("id-" + parseInt(i));
+      sessionStorage.removeItem(i + "-angle");
+      sessionStorage.removeItem(i + "-scale");
     }
   }
 
@@ -3059,6 +3213,7 @@ export default function LLLive() {
         console.log(e);
       }
       videoLoaded.current[225] = false;
+      resetStreamPosterState(225);
       console.log("exiting full screen");
       if (ptzActive) {
         console.log("exiting ptz active");
@@ -4674,12 +4829,7 @@ export default function LLLive() {
                       }}
                       autoPlay
                       id={"hls-" + i}
-                      poster={
-                        process.env.PUBLIC_URL +
-                        (darkMode != "false"
-                          ? "dark-load.jpeg"
-                          : "vid-load.png")
-                      }
+                      poster={getPosterForSlot(i)}
                       style={{ transformOrigin: "center center" }}
                       ref={(el) => (videoRotateRef.current[i] = el)}
                       className="vid z-10"
@@ -4803,10 +4953,7 @@ export default function LLLive() {
                 }}
                 autoPlay
                 id={"hls-225"}
-                poster={
-                  process.env.PUBLIC_URL +
-                  (darkMode != "false" ? "dark-load.jpeg" : "vid-load.png")
-                }
+                poster={getPosterForSlot(225)}
                 className="vid-full ml-auto mr-auto z-[80]"
                 ref={bigVideo}
                 style={{ position: "relative" }}

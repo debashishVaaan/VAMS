@@ -1,0 +1,19 @@
+<svg width="1280" height="720" viewBox="0 0 1280 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="180" y1="78" x2="1100" y2="646" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#130A12"/>
+      <stop offset="1" stop-color="#211318"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(477 360) rotate(90) scale(136)">
+      <stop stop-color="#FF9C9C" stop-opacity="0.95"/>
+      <stop offset="0.42" stop-color="#FF4E68" stop-opacity="0.4"/>
+      <stop offset="1" stop-color="#FF4E68" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="720" rx="32" fill="url(#bg)"/>
+  <rect x="34" y="34" width="1212" height="652" rx="24" fill="#130E16" stroke="#38202A" stroke-width="2"/>
+  <circle cx="477" cy="360" r="136" fill="url(#glow)"/>
+  <circle cx="477" cy="360" r="18" fill="#FFD0D0"/>
+  <circle cx="477" cy="360" r="11" fill="#FF4B5E"/>
+  <text x="560" y="374" fill="#FFF5F6" font-family="Segoe UI, Arial, sans-serif" font-size="48" font-weight="700" letter-spacing="0.02em">Camera offline</text>
+</svg>
