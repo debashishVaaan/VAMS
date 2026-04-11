@@ -137,6 +137,9 @@ export default function LLLive() {
   const [whiteBalance, setWhiteBalance] = useState(false); // Can be 'AUTO', 'MANUAL', false
   const [startStopRecording, setStartStopRecording] = useState(Array(225).fill(true)); // Recording state for each grid slot
   const [previousGrid, setPreviousGrid] = useState([]); // Store grid state before fullscreen
+  const defaultPoster =
+    process.env.PUBLIC_URL +
+    (darkMode !== "false" ? "/dark-load-modern.jpeg" : "/vid-load-modern.png");
 
   // Refs for non-reactive data or imperative access
   const api_node = localStorage.getItem("api_node");
@@ -2532,7 +2535,7 @@ export default function LLLive() {
                   onDragStart={dragStartHandleVideo}
                   // dragOver and drop handlers are on the container div
                   id={"hls-" + i}
-                  poster={process.env.PUBLIC_URL + (darkMode !== "false" ? "/dark-load.jpeg" : "/vid-load.png")} // Use absolute path from public
+                  poster={defaultPoster}
                   style={{ transformOrigin: "center center", width: '100%', height: '100%' }} // Ensure video fills container
                   ref={(el) => (videoRotateRef.current[i] = el)}
                   className="vid z-0" // Lower z-index than controls
@@ -2603,7 +2606,7 @@ export default function LLLive() {
                 onSuspend={checkwait}
                 onError={(e) => { e.preventDefault(); console.error("Fullscreen video error:", e); }}
                 id={"hls-225"}
-                poster={process.env.PUBLIC_URL + (darkMode !== "false" ? "/dark-load.jpeg" : "/vid-load.png")}
+                poster={defaultPoster}
                 style={{ transformOrigin: "center center", width: '100%', height: '100%' }}
                 className="vid-full z-0" // Lower z-index
               >

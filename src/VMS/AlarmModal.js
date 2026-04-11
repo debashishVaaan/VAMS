@@ -1,7 +1,13 @@
 import React, { useMemo, useRef, useState, useEffect } from "react";
 import axios from "axios";
-import { jsPDF } from "jspdf";
-import "jspdf-autotable";
+
+const loadJsPdf = async () => {
+    const [{ jsPDF }] = await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+    ]);
+    return jsPDF;
+};
 
 // AlarmModal
 // Props (recommended shapes):
@@ -560,6 +566,7 @@ export default function AlarmModal(props) {
     const handlePrint = async () => {
         if (!filteredLogs || filteredLogs.length === 0) return;
 
+        const jsPDF = await loadJsPdf();
         const doc = new jsPDF({
             unit: "mm",
             format: [297, 210],

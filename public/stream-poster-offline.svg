@@ -1,19 +1,29 @@
 <svg width="1280" height="720" viewBox="0 0 1280 720" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="bg" x1="180" y1="78" x2="1100" y2="646" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#130A12"/>
-      <stop offset="1" stop-color="#211318"/>
+      <stop stop-color="#2A0007"/>
+      <stop offset="1" stop-color="#3A000A"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(477 360) rotate(90) scale(136)">
-      <stop stop-color="#FF9C9C" stop-opacity="0.95"/>
-      <stop offset="0.42" stop-color="#FF4E68" stop-opacity="0.4"/>
-      <stop offset="1" stop-color="#FF4E68" stop-opacity="0"/>
+    <linearGradient id="rim" x1="54" y1="38" x2="1226" y2="682" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF6679" stop-opacity="0.95"/>
+      <stop offset="0.5" stop-color="#C62539" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#FF6679" stop-opacity="0.95"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(640 360) rotate(90) scale(170)">
+      <stop stop-color="#FF6878" stop-opacity="0.18"/>
+      <stop offset="0.55" stop-color="#FF2A43" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#FF2A43" stop-opacity="0"/>
     </radialGradient>
+    <filter id="soft" x="0" y="0" width="1280" height="720" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
   </defs>
-  <rect width="1280" height="720" rx="32" fill="url(#bg)"/>
-  <rect x="34" y="34" width="1212" height="652" rx="24" fill="#130E16" stroke="#38202A" stroke-width="2"/>
-  <circle cx="477" cy="360" r="136" fill="url(#glow)"/>
-  <circle cx="477" cy="360" r="18" fill="#FFD0D0"/>
-  <circle cx="477" cy="360" r="11" fill="#FF4B5E"/>
-  <text x="560" y="374" fill="#FFF5F6" font-family="Segoe UI, Arial, sans-serif" font-size="48" font-weight="700" letter-spacing="0.02em">Camera offline</text>
+  <rect width="1280" height="720" fill="#130205"/>
+  <g filter="url(#soft)" opacity="0.35">
+    <rect x="64" y="48" width="1152" height="624" rx="46" stroke="#FF5066" stroke-width="18"/>
+  </g>
+  <rect x="58" y="42" width="1164" height="636" rx="48" fill="url(#bg)" stroke="url(#rim)" stroke-width="10"/>
+  <circle cx="640" cy="360" r="168" fill="url(#glow)"/>
+  <circle cx="640" cy="360" r="120" stroke="#FF6B7C" stroke-width="8"/>
+  <text x="640" y="378" text-anchor="middle" fill="#FFF3F5" font-family="Segoe UI, Arial, sans-serif" font-size="42" font-weight="500">Camera offline</text>
 </svg>

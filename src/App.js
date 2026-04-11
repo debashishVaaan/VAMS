@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from "react";
-import { Outlet } from "react-router-dom";
+import React, { Suspense, lazy, useEffect, useState } from "react";
 import Navbar from "./Components/Navbar";
-import India from "./VidsMap/India";
-import India2 from "./VidsMap/India2";
-
 import { useTheme } from "./ThemeContext";
+
+const India2 = lazy(() => import("./VidsMap/India2"));
+
+const MapLoader = () => <div style={{ padding: "16px" }}>Loading map...</div>;
 
 function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
@@ -14,6 +14,7 @@ function App() {
     const userToken = localStorage.getItem("user-token");
     if (!userToken || userToken === "undefined") {
       setIsLoggedIn(false);
+      return;
     }
     setIsLoggedIn(true);
   };
@@ -24,12 +25,12 @@ function App() {
 
   return (
     <>
-      <Navbar
-        isDarkMode={isDarkMode}
-        toggleDarkMode={toggleDarkMode}
-      />
-      <India2 />
+      <Navbar isDarkMode={isDarkMode} toggleDarkMode={toggleDarkMode} />
+      <Suspense fallback={<MapLoader />}>
+        <India2 />
+      </Suspense>
     </>
   );
 }
+
 export default App;

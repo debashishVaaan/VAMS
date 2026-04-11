@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
-import { jsPDF } from "jspdf";
-import "jspdf-autotable";
 import "../VidsMap/VidsList.css";
 import "./Events.css";
 import EventsCharts from "./EventsCharts";
@@ -32,6 +30,14 @@ const MONTH_INDEX = MONTHS.reduce((acc, m, idx) => {
     acc[m.toLowerCase()] = idx;
     return acc;
 }, {});
+
+const loadJsPdf = async () => {
+    const [{ jsPDF }] = await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+    ]);
+    return jsPDF;
+};
 
 function pad2(value) {
     return String(value).padStart(2, "0");
@@ -543,6 +549,7 @@ export default function Events() {
     const handlePrint = async () => {
         if (!rows || rows.length === 0) return;
 
+        const jsPDF = await loadJsPdf();
         const doc = new jsPDF({
             unit: "mm",
             format: [297, 210],

@@ -1,7 +1,5 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import { jsPDF } from "jspdf";
-import "jspdf-autotable";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import "./ReportUsers.css";
@@ -11,6 +9,14 @@ import { usePagination, DOTS } from "../VidsMap/usePagination";
 const formatDate = (dateString) => {
   const date = new Date(dateString);
   return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+};
+
+const loadJsPdf = async () => {
+  const [{ jsPDF }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+  return jsPDF;
 };
 
 function ReportUsers() {
@@ -45,8 +51,9 @@ function ReportUsers() {
     });
   };
 
-  const generatePdf = () => {
+  const generatePdf = async () => {
     const filteredData = filterDataByDate(tableData);
+    const jsPDF = await loadJsPdf();
     const doc = new jsPDF();
 
     // Title

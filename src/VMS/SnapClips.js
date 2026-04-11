@@ -23,6 +23,7 @@ export default function SnapClips() {
     const apiUrl = localStorage.getItem('api')
 
     const nodeApi = localStorage.getItem('api_node')
+    const defaultPoster = process.env.PUBLIC_URL + (localStorage.getItem('darkMode') !== 'false' ? '/dark-load-modern.jpeg' : '/vid-load-modern.png')
 
     var map = new Map();
     map.set('01', 'Jan')
@@ -122,7 +123,7 @@ export default function SnapClips() {
 
         if (snapshotActive) {
             url = document.getElementById('snap-img').src;
-            if (url !== process.env.PUBLIC_URL + 'vid-load.png') {
+            if (url !== defaultPoster) {
                 console.log(url)
                 a.click();
             }
@@ -260,7 +261,7 @@ export default function SnapClips() {
                         <div className="rounded-lg border-gray-700">
                             <div className={"flexing"}>
                                 <div className="fb-100">
-                                    <video controls autoPlay id='clip' poster={process.env.PUBLIC_URL + 'vid-load.png'} className='vid'></video>
+                                    <video controls autoPlay id='clip' poster={defaultPoster} className='vid'></video>
                                 </div>
                             </div>
                         </div>
@@ -272,7 +273,7 @@ export default function SnapClips() {
                         <div className="rounded-lg border-gray-700">
                             <div className={"flexing"}>
                                 <div className="fb-100">
-                                    <img id='snap-img' className='vid' src={process.env.PUBLIC_URL + 'vid-load.png'}></img>
+                                    <img id='snap-img' className='vid' src={defaultPoster}></img>
                                 </div>
                             </div>
                         </div>

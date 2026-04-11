@@ -13,6 +13,7 @@ import UploadModal from './UploadModal';
 function RoadCondition() {
 
     const apiUrl = localStorage.getItem('api')
+    const defaultPoster = process.env.PUBLIC_URL + (localStorage.getItem('darkMode') !== 'false' ? '/dark-load-modern.jpeg' : '/vid-load-modern.png')
 
     // let map
     const [map, setMap] = useState('')
@@ -651,7 +652,7 @@ function RoadCondition() {
             <div id="vid-box" className={"mt-10 p-2 h-full" + (isActive ? " sm:ml-64" : " sm:ml-4")}>
                 <div className={"flexing flex-row"}>
                     <div className='fb-50'>
-                        <video id='rcm-vid' controls autoplay poster={process.env.PUBLIC_URL + 'vid-load.png'} className='vid rounded-lg'></video>
+                        <video id='rcm-vid' controls autoplay poster={defaultPoster} className='vid rounded-lg'></video>
                     </div>
                     <div className='fb-50'>
                         <div id="map" className='rounded-lg' style={{ width: '100%', height: '100%' }}></div>

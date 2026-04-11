@@ -109,6 +109,11 @@ export default function Replay() {
 
   const mode = localStorage.getItem("darkMode");
   const [darkMode, setDarkMode] = useState(mode);
+  const defaultPoster =
+    process.env.PUBLIC_URL +
+    (darkMode != "false"
+      ? "/dark-load-modern.jpeg"
+      : "/vid-load-modern.png");
   const [recordingDates, setRecordingDates] = useState([]);
 
   const apiUrl = localStorage.getItem("api_node");
@@ -1692,7 +1697,7 @@ export default function Replay() {
               id="box-1"
               onDoubleClick={() => maxmize(0)}
               className={
-                "vid-div-r videoContainer z-0" +
+                "vid-div videoContainer z-0" +
                 (grid == 0 ? " fbr-100 " : grid == 1 ? " fbr-50" : " fb-33")
               }
             >
@@ -1764,10 +1769,7 @@ export default function Replay() {
                 onEnded={() => endfunction(0)}
                 autoPlay
                 id="hls-1"
-                poster={
-                  process.env.PUBLIC_URL +
-                  (darkMode != "false" ? "dark-load.jpeg" : "vid-load.png")
-                }
+                poster={defaultPoster}
                 className="vid-r"
               ></video>
               <video
@@ -1777,10 +1779,7 @@ export default function Replay() {
                 onEnded={() => endfunction(0)}
                 autoPlay
                 id="hls-1x"
-                poster={
-                  process.env.PUBLIC_URL +
-                  (darkMode != "false" ? "dark-load.jpeg" : "vid-load.png")
-                }
+                poster={defaultPoster}
                 className="vid-r hidden"
               ></video>
             </div>
@@ -1862,10 +1861,7 @@ export default function Replay() {
                 onEnded={() => endfunction(1)}
                 autoPlay
                 id="hls-2"
-                poster={
-                  process.env.PUBLIC_URL +
-                  (darkMode != "false" ? "dark-load.jpeg" : "vid-load.png")
-                }
+                poster={defaultPoster}
                 className="vid-r"
               ></video>
               <video
@@ -1875,10 +1871,7 @@ export default function Replay() {
                 onEnded={() => endfunction(1)}
                 autoPlay
                 id="hls-2x"
-                poster={
-                  process.env.PUBLIC_URL +
-                  (darkMode != "false" ? "dark-load.jpeg" : "vid-load.png")
-                }
+                poster={defaultPoster}
                 className="vid-r hidden"
               ></video>
             </div>
@@ -1959,10 +1952,7 @@ export default function Replay() {
                 onEnded={() => endfunction(2)}
                 autoPlay
                 id="hls-3"
-                poster={
-                  process.env.PUBLIC_URL +
-                  (darkMode != "false" ? "dark-load.jpeg" : "vid-load.png")
-                }
+                poster={defaultPoster}
                 className="vid-r"
               ></video>
               <video
@@ -1972,10 +1962,7 @@ export default function Replay() {
                 onEnded={() => endfunction(2)}
                 autoPlay
                 id="hls-3x"
-                poster={
-                  process.env.PUBLIC_URL +
-                  (darkMode != "false" ? "dark-load.jpeg" : "vid-load.png")
-                }
+                poster={defaultPoster}
                 className="vid-r hidden"
               ></video>
             </div>
@@ -2056,10 +2043,7 @@ export default function Replay() {
                 onEnded={() => endfunction(3)}
                 autoPlay
                 id="hls-4"
-                poster={
-                  process.env.PUBLIC_URL +
-                  (darkMode != "false" ? "dark-load.jpeg" : "vid-load.png")
-                }
+                poster={defaultPoster}
                 className="vid-r"
               ></video>
               <video
@@ -2069,10 +2053,7 @@ export default function Replay() {
                 onEnded={() => endfunction(3)}
                 autoPlay
                 id="hls-4x"
-                poster={
-                  process.env.PUBLIC_URL +
-                  (darkMode != "false" ? "dark-load.jpeg" : "vid-load.png")
-                }
+                poster={defaultPoster}
                 className="vid-r hidden"
               ></video>
             </div>
@@ -2140,7 +2121,7 @@ export default function Replay() {
                 onEnded={() => endfunction(4)}
                 autoPlay
                 id="hls-5"
-                poster={process.env.PUBLIC_URL + "vid-load.png"}
+                poster={defaultPoster}
                 className="vid"
               ></video>
             </div>
@@ -2208,7 +2189,7 @@ export default function Replay() {
                 onEnded={() => endfunction(5)}
                 autoPlay
                 id="hls-6"
-                poster={process.env.PUBLIC_URL + "vid-load.png"}
+                poster={defaultPoster}
                 className="vid"
               ></video>
             </div>

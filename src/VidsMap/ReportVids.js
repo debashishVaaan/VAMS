@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import axios from "axios";
-import { jsPDF } from 'jspdf';
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import Navbar from '../Components/Navbar';
@@ -10,6 +9,11 @@ import { usePagination, DOTS } from './usePagination';
 const formatDate = (dateString) => {
   const date = new Date(dateString);
   return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+};
+
+const loadJsPdf = async () => {
+  const { jsPDF } = await import("jspdf");
+  return jsPDF;
 };
 
 function VidsList() {
@@ -52,7 +56,8 @@ function VidsList() {
   const startIndex = (currentPage - 1) * pageSize;
   const currentData = filteredData.slice(startIndex, startIndex + pageSize);
 
-  const generatePDF = () => {
+  const generatePDF = async () => {
+    const jsPDF = await loadJsPdf();
     const doc = new jsPDF();
     const lineHeight = 10;
     let startY = 40;

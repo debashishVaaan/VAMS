@@ -36,6 +36,8 @@ import {
   faPlus,
   faMinus,
   faBell,
+  faExpand,
+  faCompress,
 } from "@fortawesome/free-solid-svg-icons";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -79,6 +81,10 @@ const STREAM_POSTER_STATUS = {
   OFFLINE: "offline",
 };
 
+const TOTAL_GRID_SLOTS = 225;
+const STREAM_RETRY_INTERVAL_MS = 2500;
+const STREAM_OFFLINE_THRESHOLD_ATTEMPT = 3;
+
 export default function LLLive() {
   const [motioncamera, setmotioncamera] = useState("");
   const {
@@ -93,6 +99,7 @@ export default function LLLive() {
   // Track camera access list for re-renders when it changes
   const [cameraAccessList, setCameraAccessList] = useState(() => getCameraAccess());
   const [ptzLocks, setPtzLocks] = useState({});
+  const [browserFullscreenElementId, setBrowserFullscreenElementId] = useState(null);
   const lastPtzToastRef = useRef({});
   const motionSocketRef = useRef(null);
   const ptzPendingRef = useRef({});
@@ -114,6 +121,7 @@ export default function LLLive() {
   const layout1Ref = useRef(false);
   const layout2Ref = useRef(false);
   const cameraAccessListRef = useRef([]);
+  const currentPageRef = useRef(0);
 
   const roleRank = (role) => {
     const r = (role || "").toString().trim().toLowerCase();
@@ -188,6 +196,19 @@ export default function LLLive() {
       if (typeof unsubscribe === "function") unsubscribe();
     };
   }, [onPtzLockEvent]);
+
+  useEffect(() => {
+    const syncBrowserFullscreenState = () => {
+      setBrowserFullscreenElementId(document.fullscreenElement?.id || null);
+    };
+
+    syncBrowserFullscreenState();
+    document.addEventListener("fullscreenchange", syncBrowserFullscreenState);
+
+    return () => {
+      document.removeEventListener("fullscreenchange", syncBrowserFullscreenState);
+    };
+  }, []);
 
   // When access list shrinks, drop any playing cameras that are no longer allowed.
   useEffect(() => {
@@ -501,7 +522,6 @@ export default function LLLive() {
     };
   }, []);
   // const alarm = localStorage.getItem("alarms");
-  const checkingInterval = useRef([]);
   const interval = useRef();
   var metadata = useRef([]);
   const [expand, setExpand] = useState(-1);
@@ -535,11 +555,13 @@ export default function LLLive() {
   // const [dataUrl, setDataUrl] = useState("")
   const [ptzActive, setPtzActive] = useState(false);
   //   var setGriduseRef(2)
-  const [grid, setGrid] = useState(2);
+  const [grid, setGrid] = useState(3);
   const [groups, setGroups] = useState([]);
   const [isActive, setIsActive] = useState(false);
   const [videoCount, setVideoCount] = useState(0);
   const [rotate, setRotate] = useState(0);
+  const [currentPage, setCurrentPage] = useState(0);
+  const [primaryStreamEnabled, setPrimaryStreamEnabled] = useState(true);
   const [showMotion, setShowMotion] = useState(false);
   const [showInstant, setShowInstant] = useState(false);
   const [motionVideo, setMotionVideo] = useState(false);
@@ -689,6 +711,7 @@ export default function LLLive() {
   const [startStopRecording, setStartStopRecording] = useState(new Array(226).fill(true));
 
   var videoLoaded = useRef([]);
+  const primaryStreamEnabledRef = useRef(false);
   // Persist drag kind across re-renders (drag may last while state updates happen)
   const dragKindRef = useRef(null); // 'camera' | 'group' | 'video'
   let motionVideoElement = document.createElement("video");
@@ -710,9 +733,83 @@ export default function LLLive() {
     cameraAccessListRef.current = cameraAccessList || [];
   }, [cameraAccessList]);
 
+  useEffect(() => {
+    primaryStreamEnabledRef.current = primaryStreamEnabled;
+  }, [primaryStreamEnabled]);
+
+  useEffect(() => {
+    currentPageRef.current = currentPage;
+  }, [currentPage]);
+
+  function getGridSlotCount(
+    layoutValue = layout,
+    layout1Value = layout1,
+    layout2Value = layout2,
+    gridValue = grid
+  ) {
+    return layoutValue
+      ? 12
+      : (layout1Value ? 21 : (layout2Value ? 14 : (gridValue + 1) * (gridValue + 1)));
+  }
+
+  function getGridColumnCount(
+    layoutValue = layout,
+    layout1Value = layout1,
+    layout2Value = layout2,
+    gridValue = grid
+  ) {
+    return layoutValue ? 4 : (layout1Value ? 7 : (layout2Value ? 4 : gridValue + 1));
+  }
+
+  function getCurrentPageStart(
+    page = currentPage,
+    slotCount = getGridSlotCount()
+  ) {
+    return page * slotCount;
+  }
+
+  function getCurrentPageEnd(
+    page = currentPage,
+    slotCount = getGridSlotCount()
+  ) {
+    return Math.min(getCurrentPageStart(page, slotCount) + slotCount, TOTAL_GRID_SLOTS);
+  }
+
+  const visibleGridSlotCount = getGridSlotCount();
+  const totalGridPages = Math.max(1, Math.ceil(TOTAL_GRID_SLOTS / visibleGridSlotCount));
+  const currentPageStart = getCurrentPageStart(currentPage, visibleGridSlotCount);
+  const currentPageEnd = getCurrentPageEnd(currentPage, visibleGridSlotCount);
+
+  useEffect(() => {
+    if (currentPage >= totalGridPages) {
+      setCurrentPage(totalGridPages - 1);
+    }
+  }, [currentPage, totalGridPages]);
+
+  useEffect(() => {
+    const pageStart = getCurrentPageStart(currentPage, visibleGridSlotCount);
+    const pageEnd = getCurrentPageEnd(currentPage, visibleGridSlotCount);
+
+    setSelectedIndex((prev) => {
+      if (prev >= pageStart && prev < pageEnd) {
+        return prev;
+      }
+      return pageStart;
+    });
+
+    setVideoCount((prev) => {
+      if (prev >= pageStart && prev < pageEnd) {
+        return prev;
+      }
+      return pageStart;
+    });
+  }, [currentPage, visibleGridSlotCount]);
+
   const idlePoster =
     process.env.PUBLIC_URL +
-    (darkMode != "false" ? "/dark-load.jpeg" : "/vid-load.png");
+    (darkMode != "false"
+      ? "/dark-load-modern.jpeg"
+      : "/vid-load-modern.png");
   const loadingPoster = `${process.env.PUBLIC_URL}/stream-poster-loading.svg`;
   const offlinePoster = `${process.env.PUBLIC_URL}/stream-poster-offline.svg`;
 
@@ -920,13 +1017,56 @@ export default function LLLive() {
 
   }
 
+  function stripPrimarySuffix(value = "") {
+    return typeof value === "string" ? value.replace(/\*$/, "") : value;
+  }
+
+  function getStoredStreamPath(cameraName) {
+    if (!cameraName || !ports.current[cameraName]) {
+      return null;
+    }
+    return ports.current[cameraName] + cameraName;
+  }
+
+  function getCameraNameFromStoredPath(streamPath = "") {
+    const normalizedPath = stripPrimarySuffix(streamPath);
+    if (!normalizedPath) {
+      return "";
+    }
+    const segments = normalizedPath.split("/");
+    return segments[segments.length - 1] || "";
+  }
+
+  function shouldUsePrimaryStream(index) {
+    return parseInt(index, 10) === 225 || primaryStreamEnabledRef.current;
+  }
+
+  function getStreamUrlFromPath(streamPath, index) {
+    const normalizedPath = stripPrimarySuffix(streamPath);
+    if (!normalizedPath) {
+      return null;
+    }
+    return wsUrl + normalizedPath + (shouldUsePrimaryStream(index) ? "*" : "");
+  }
+
+  function getStreamUrlForCamera(cameraName, index) {
+    const streamPath = getStoredStreamPath(cameraName);
+    return getStreamUrlFromPath(streamPath, index);
+  }
+
   function getReloadContext(index) {
     const existingUrl = hlsArr.current[index]?.url;
     const existingVideo = hlsArr.current[index]?.video;
-    const savedPath = sessionStorage.getItem("hls-" + parseInt(index));
+    const savedPath = stripPrimarySuffix(sessionStorage.getItem("hls-" + parseInt(index)));
+    const cameraName = (
+      document.getElementById("cen-" + parseInt(index))?.innerText || ""
+    ).trim();
+    const nextUrl = cameraName
+      ? getStreamUrlForCamera(cameraName, index)
+      : getStreamUrlFromPath(savedPath, index);
 
     return {
-      url: existingUrl || (savedPath ? wsUrl + savedPath : null),
+      url: nextUrl || existingUrl || getStreamUrlFromPath(savedPath, index),
       video:
         existingVideo || document.getElementById("hls-" + parseInt(index)),
     };
@@ -970,6 +1110,43 @@ export default function LLLive() {
     }
 
     await createHLS(url, video, index, { resetAttempts });
+  }
+
+  async function retryStreamAtIndex(index) {
+    const currentAttempts = streamLoadAttempts.current[index] || 1;
+    const shouldShowOffline = currentAttempts >= STREAM_OFFLINE_THRESHOLD_ATTEMPT;
+
+    streamLoadAttempts.current[index] = currentAttempts + 1;
+    waitOrPlay.current[index] = shouldShowOffline ? "o" : "l";
+
+    if (shouldShowOffline) {
+      setStreamPoster(index, STREAM_POSTER_STATUS.OFFLINE);
+    }
+
+    try {
+      await restartStreamAtIndex(index, { resetAttempts: false });
+
+      if (shouldShowOffline && waitOrPlay.current[index] !== "p") {
+        setStreamPoster(index, STREAM_POSTER_STATUS.OFFLINE);
+      }
+    } catch (e) {
+      console.log(e);
+    }
+  }
+
+  function togglePrimaryStreamMode() {
+    const nextPrimaryMode = !primaryStreamEnabledRef.current;
+    primaryStreamEnabledRef.current = nextPrimaryMode;
+    setPrimaryStreamEnabled(nextPrimaryMode);
+
+    for (let i = 0; i < 225; i++) {
+      if (!videoLoaded.current[i]) {
+        continue;
+      }
+      restartStreamAtIndex(i, { resetAttempts: true }).catch((e) => {
+        console.log(e);
+      });
+    }
   }
 
   const container = useRef(null);
@@ -1132,146 +1309,27 @@ export default function LLLive() {
   // }, [ptzActive]);
 
   useEffect(() => {
-    let end
-    if (layout)
-      end = 21
-    else
-      end = 226
-    for (let i = 0; i < end; i++) {
-      if (videoLoaded.current[i]) {
-        const url = hlsArr.current[i].url;
-
-        const video = hlsArr.current[i].video;
-        checkingInterval.current[i] = setInterval(() => {
-          if (streamPosterStatus.current[i] === STREAM_POSTER_STATUS.OFFLINE) {
-            return;
-          }
-          // console.log((document.getElementById("cen-"+(i)).innerText+" status is "+(Date.now() - checkWaitOrPlay.current[i])))
-          // if (waitOrPlay.current[i] == 'l' && (Date.now() - checkWaitOrPlay.current[i]) >= 2500) {
-          //         hlsArr.current[i].hls.unload()
-          //         hlsArr.current[i].hls.load()
-          //         hlsArr.current[i].hls.attachMediaElement(video)
-
-          //     // console.log("returning from interval right now ")
-          //     return
-          // }
-          // console.log("checking " + i + " " + waitOrPlay.current[i] + ' ' + (Date.now() - checkWaitOrPlay.current[i]) + ' ' + checkWaitOrPlay.current[i])
-          if (
-            waitOrPlay.current[i] !== "p" &&
-            Date.now() - checkWaitOrPlay.current[i] >= 2500
-          ) {
-            try {
-              const currentAttempts = streamLoadAttempts.current[i] || 1;
-
-              if (currentAttempts >= 3) {
-                waitOrPlay.current[i] = "o";
-                setStreamPoster(i, STREAM_POSTER_STATUS.OFFLINE);
-
-                try {
-                  hlsArr.current[i]?.hls?.detachMediaElement?.();
-                  hlsArr.current[i]?.hls?.unload?.();
-                  hlsArr.current[i]?.hls?.destroy?.();
-                } catch (destroyError) {
-                  console.log(destroyError);
-                }
-
-                if (video) {
-                  video.removeAttribute("src");
-                  video.load();
-                }
-
-                if (hlsArr.current[i]) {
-                  hlsArr.current[i] = {
-                    ...hlsArr.current[i],
-                    hls: null,
-                  };
-                }
-                return;
-              }
-
-              streamLoadAttempts.current[i] = currentAttempts + 1;
-              hlsArr.current[i].hls.detachMediaElement();
-              hlsArr.current[i].hls.unload();
-              hlsArr.current[i].hls.destroy();
-              createHLS(url, video, i);
-            } catch (err) {
-              console.log(err);
-            }
-          }
-          // else if (
-          //     (waitOrPlay.current[i] !== 'p')
-          //     &&
-          //     (Date.now() - checkWaitOrPlay.current[i] >= 750)) {
-          //     // console.log("reloading " + i + " " + waitOrPlay.current[i] + " metadata: " + metadata.current[i])
-          //     // console.log("current time is "+ JSON.stringify(hlsArr.current[i].hls.buffered))
-          //     try {
-
-          //         // reloadVideo(i)
-          //         // const center = document.getElementById('cen-' + parseInt(i))
-          //         // const innertext = center.innerText
-          //         // removeVideo(i)
-          //         // console.log("destroying " + i + " " + waitOrPlay.current[i] + ' ' + (Date.now() - checkWaitOrPlay.current[i]) + ' ' + checkWaitOrPlay.current[i])
-          //         // if(video.readyState!=4){
-
-          //         // if(waitOrPlay.current[i] == 'l'){
-          //         //     hlsArr.current[i].hls.destroy()
-          //         //         hlsArr.current[i].hls.detachMediaElement()
-          //         //         createHLS(url, video, i)
-          //         // }
-          //         // else{
-
-          //         hlsArr.current[i].hls.unload()
-          //         hlsArr.current[i].hls.load()
-          //         hlsArr.current[i].hls.play().catch(err => {
-          //             console.log(err)
-          //         })
-          //         // // }
-          //         //         // hlsArr.current[i].hls.attachMediaElement(video)
-          //         // }
-
-          //         // video.play().catch(err=>{
-          //         //     console.log(err)
-          //         // })
-
-          //         // hlsArr.current[i].hls.pause()
-          //         // hlsArr.current[i].hls.play()
-
-          //         // hlsArr.current[i].hls.destroy()
-          //         // hlsArr.current[i].hls.detachMediaElement()
-          //         // createHLS(url, video, i)
-          //     } catch (e) {
-          //         console.log(e)
-          //     }
-          //     // return ()=>clearInterval(checkingInterval.current[numid])
-          // }
-        }, 2500);
-      }
-    }
-    return () => {
-      for (let i = 0; i < 226; i++) {
-        // if (videoLoaded.current[i]) {
-
-        //   if (waitOrPlay.current[i] !== 'p' && Date.now() - checkWaitOrPlay.current[i] >= 2500) {
-        //     checkWaitOrPlay.current[i] = Date.now()
-        //     const hls = hlsArr.current[i].hls
-        //   // const center = document.getElementById('cen-' + parseInt(i))
-        //   // const innertext = center.innerText
-        //   const url = hlsArr.current[i].url
-        //   const video = hlsArr.current[i].video
-        //   // removeVideo(i)
-        //   hlsArr.current[i].hls.destroy()
-        //   hlsArr.current[i].hls.detachMediaElement()
-        //   // createHLS(url, video, i)
-        //     // return ()=>clearInterval(checkingInterval.current[numid])
-        //   }
-        // }
-        if (checkingInterval.current[i]) {
-          clearInterval(checkingInterval.current[i]);
-          checkingInterval.current[i] = null;
+    const retryIntervalId = setInterval(() => {
+      for (let i = 0; i <= TOTAL_GRID_SLOTS; i++) {
+        if (!videoLoaded.current[i]) {
+          continue;
         }
+
+        if (
+          waitOrPlay.current[i] === "p" ||
+          Date.now() - (checkWaitOrPlay.current[i] || 0) < STREAM_RETRY_INTERVAL_MS
+        ) {
+          continue;
+        }
+
+        retryStreamAtIndex(i);
       }
+    }, STREAM_RETRY_INTERVAL_MS);
+
+    return () => {
+      clearInterval(retryIntervalId);
     };
-  });
+  }, []);
 
   let previousKey = useRef("");
   useEffect(() => {
@@ -1305,15 +1363,21 @@ export default function LLLive() {
         shiftKey: event.shiftKey,
       });
       const fullElement = document.getElementById("vid-div-full")
-      const gridValue = layout ? 12 : (layout1 ? 21 : (layout2 ? 14 : (grid + 1) * (grid + 1)));
+      const gridValue = getGridSlotCount(layout, layout1, layout2, grid);
+      const columnCount = getGridColumnCount(layout, layout1, layout2, grid);
+      const pageStart = currentPage * gridValue;
+      const pageCount = Math.max(1, Math.min(gridValue, TOTAL_GRID_SLOTS - pageStart));
+      const getSelectedOffset = (prev) => (
+        prev >= pageStart && prev < pageStart + pageCount ? prev - pageStart : 0
+      );
       if (fullElement.classList.contains('hidden') && ["ArrowRight", "d", "D"].includes(event.key)) {
-        setSelectedIndex((prev) => (prev + 1) % (gridValue));
+        setSelectedIndex((prev) => pageStart + ((getSelectedOffset(prev) + 1) % pageCount));
       } else if (fullElement.classList.contains('hidden') && ["ArrowLeft", "a", "A"].includes(event.key)) {
-        setSelectedIndex((prev) => (prev - 1 + gridValue) % (gridValue));
+        setSelectedIndex((prev) => pageStart + ((getSelectedOffset(prev) - 1 + pageCount) % pageCount));
       } else if (fullElement.classList.contains('hidden') && ["ArrowUp", "w", "W"].includes(event.key)) {
-        setSelectedIndex((prev) => (prev - grid - 1 + gridValue) % (gridValue));
+        setSelectedIndex((prev) => pageStart + ((getSelectedOffset(prev) - columnCount + pageCount) % pageCount));
       } else if (fullElement.classList.contains('hidden') && ["ArrowDown", "s", "S"].includes(event.key)) {
-        setSelectedIndex((prev) => (prev + grid + 1) % (gridValue));
+        setSelectedIndex((prev) => pageStart + ((getSelectedOffset(prev) + columnCount) % pageCount));
       } else if (fullElement.classList.contains('hidden') && event.key === "Enter") {
         // Call your fullscreen function for selectedIndex
         const videoElem = document.getElementById("hls-" + selectedIndex);
@@ -1402,7 +1466,7 @@ export default function LLLive() {
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
     };
-  }, [grid, layout, layout1, layout2, selectedIndex, ptzActive]); // Em
+  }, [grid, layout, layout1, layout2, currentPage, selectedIndex, ptzActive]); // Em
 
   useEffect(() => {
     const handleGlobalRelease = () => {
@@ -1530,14 +1594,11 @@ export default function LLLive() {
   }
 
   async function firstLoad() {
-    let defaultGrid = 100;
     if (sessionStorage.getItem("grid")) {
       //   setGridparseInt(sessionStorage.getItem('grid'))
       setGrid(parseInt(sessionStorage.getItem("grid")));
-      defaultGrid = parseInt(sessionStorage.getItem("grid"));
-      defaultGrid = (defaultGrid + 1) * (defaultGrid + 1);
     }
-    for (let i = 0; i < defaultGrid; i++) {
+    for (let i = 0; i < TOTAL_GRID_SLOTS; i++) {
       let vid = document.getElementById("hls-" + parseInt(i));
       if (!vid) return;
       vid.controls = false;
@@ -1550,9 +1611,9 @@ export default function LLLive() {
         // const hls = new Hls(config)
         const video = document.getElementById("hls-" + parseInt(i));
         const center = document.getElementById("cen-" + parseInt(i));
-        center.innerText = sessionStorage.getItem("hls-" + i).split("/")[1];
+        center.innerText = getCameraNameFromStoredPath(sessionStorage.getItem("hls-" + i));
         document.getElementById("id-" + parseInt(i)).innerText = sessionStorage.getItem("id-" + i)
-        const url = wsUrl + sessionStorage.getItem("hls-" + i);
+        const url = getStreamUrlFromPath(sessionStorage.getItem("hls-" + i), i);
         console.log("url is " + url);
         createHLS(url, video, i, { resetAttempts: true });
         const angle = sessionStorage.getItem(parseInt(i) + "-angle");
@@ -1873,10 +1934,10 @@ export default function LLLive() {
     };
   }, [eventPopUp, connect]);
 
-const config = {
+  const config = {
     enableWorker: true,
     enableWorkerForMSE: true,
-    
+
     // 1. Buffer Floor (Crucial for stutter fix)
     // VLC likely buffers 1s+. We need to match that to survive network jitter.
     // 0.3s is too low if your keyframe interval (GOP) is large.
@@ -1885,7 +1946,7 @@ const config = {
     // 2. Latency Ceiling
     // Give the player room to drift before forcing a jump.
     // If this is too close to MinRemain, the player constantly fights to catch up.
-    liveBufferLatencyMaxLatency: 3.5, 
+    liveBufferLatencyMaxLatency: 3.5,
 
     // 3. Smooth Catch-up
     liveSync: true,
@@ -1896,19 +1957,19 @@ const config = {
     // 4. Startup Stability
     enableStashBuffer: true,
     stashInitialSize: 384 * 1024, // 384KB (Standard default) - helps initial stream analysis
-    
+
     // 5. Memory & Loading
     isLive: true,
     lazyLoad: false,              // Disable lazy load to prevent pausing requests
     autoCleanupSourceBuffer: true,
     autoCleanupMaxBackwardDuration: 30, // Keep more history to avoid GC trashing
     autoCleanupMinBackwardDuration: 15,
-};
+  };
 
   async function addVideo(event) {
     console.log("event.target.value = " + event.target.innerText);
     const selectedCamera = event.target.innerText;
-    const url = wsUrl + ports.current[selectedCamera] + selectedCamera;
+    const url = getStreamUrlForCamera(selectedCamera, videoCount);
 
     // cameraSet.add(event.target.innerText)
     rotateList.current.push(selectedCamera);
@@ -2081,50 +2142,51 @@ const config = {
   }
 
   function removeVideo(videoC) {
+    const videoElement = document.getElementById("hls-" + parseInt(videoC));
+    const center = document.getElementById("cen-" + parseInt(videoC));
+    const idElement = document.getElementById("id-" + parseInt(videoC));
+
     if (videoLoaded.current[videoC]) {
       try {
         // if (waitOrPlay.current[videoC] == 'l' && (Date.now() - checkWaitOrPlay.current[videoC]) <= 5000) {
         //     console.log("returning from interval right now ")
         //     return
         // }
-        document.getElementById("hls-" + parseInt(videoC)).controls = false;
-        const center = document.getElementById("cen-" + parseInt(videoC));
-        // cameraSet.delete(center.innerText)
-        document.getElementById("id-" + parseInt(videoC)).innerText = ""
+        if (videoElement) {
+          videoElement.controls = false;
+        }
 
-        center.innerText = "";
-        videoRotateRef.current[
-          videoC
-        ].style.transform = `rotate(${0}deg) scale(${1})`;
+        if (center) {
+          center.innerText = "";
+        }
+        if (idElement) {
+          idElement.innerText = "";
+        }
+        if (videoRotateRef.current[videoC]) {
+          videoRotateRef.current[
+            videoC
+          ].style.transform = `rotate(${0}deg) scale(${1})`;
+        }
         sessionStorage.setItem(videoC + "-angle", 0);
         sessionStorage.setItem(videoC + "-scale", 1);
 
-        // console.log(hlsArr.current[videoC].hls)
-        // hlsArr.current[videoC].hls.pause();
-        hlsArr.current[videoC].hls.detachMediaElement();
-        hlsArr.current[videoC].hls.unload();
-
-        hlsArr.current[videoC].hls.destroy();
+        destroyPlayerInstance(videoC);
+        if (videoElement) {
+          videoElement.removeAttribute("src");
+          videoElement.load();
+        }
 
         console.log("url = " + hlsArr.current[videoC].url);
         console.log("index = " + videoC);
+      } catch (e) {
+        console.log(e);
+      } finally {
         videoLoaded.current[videoC] = false;
         setVideoCount(videoC % 6);
-        // setHlsArr((hlsArr) => {
-        //   let tempArr = hlsArr;
-        //   tempArr[videoC] = {}
-        //   return tempArr;
-        // })
         hlsArr.current[videoC] = {};
         resetStreamPosterState(videoC);
         sessionremove(videoC);
-        return;
-      } catch (e) {
-        console.log(e);
       }
-    }
-    if (checkingInterval.current[videoC]) {
-      clearInterval(checkingInterval.current[videoC]);
     }
   }
 
@@ -2208,7 +2270,7 @@ const config = {
           // }
           document.getElementById("hls-" + parseInt(vidc)).control = false;
           // removeVideo(videoCount)
-          var url = wsUrl + ports.current[cameraName] + cameraName;
+          var url = getStreamUrlForCamera(cameraName, vidc);
           try {
             videoRotateRef.current[
               vidc
@@ -2245,7 +2307,7 @@ const config = {
         );
 
         console.log("video id = " + "hls-" + parseInt(vidc));
-        var url = wsUrl + ports.current[cameraName] + cameraName;
+        var url = getStreamUrlForCamera(cameraName, vidc);
         createHLS(url, video, vidc);
         setVideoCount((vidc + 1) % ((grid + 1) * (grid + 1)));
       } else if (dragKind === "video") {
@@ -2322,7 +2384,7 @@ const config = {
           //     return
           // }
           document.getElementById("hls-" + parseInt(vidcount1)).controls = false;
-          let url = wsUrl + ports.current[cameraName2] + cameraName2;
+          let url = getStreamUrlForCamera(cameraName2, vidcount1);
           try {
             hlsArr.current[vidcount1].hls.detachMediaElement();
             hlsArr.current[vidcount1].hls.destroy();
@@ -2343,7 +2405,7 @@ const config = {
             "(" + idmap.current[cameraName2] + ")";
 
           document.getElementById("hls-" + parseInt(vidcount2)).controls = false;
-          url = wsUrl + ports.current[cameraName1] + cameraName1;
+          url = getStreamUrlForCamera(cameraName1, vidcount2);
           try {
             hlsArr.current[vidcount2].hls.detachMediaElement();
             hlsArr.current[vidcount2].hls.destroy();
@@ -2386,7 +2448,7 @@ const config = {
           center.innerText = cameraName1;
           // console.log("text = " + document.getElementById('cen-' + parseInt(vidc)).innerText)
           // console.log("video id = " + 'hls-' + parseInt(vidc))
-          var url = wsUrl + ports.current[cameraName1] + cameraName1;
+          var url = getStreamUrlForCamera(cameraName1, vidcount2);
           await createHLS(url, video, vidcount2);
           setVideoCount(vidcount1 % ((grid + 1) * (grid + 1)));
         } else {
@@ -2461,8 +2523,7 @@ const config = {
                     document.getElementById(
                       "hls-" + parseInt(count)
                     ).controls = false;
-                  const url =
-                    wsUrl + ports.current[device.device_name] + device.device_name;
+                  const url = getStreamUrlForCamera(device.device_name, count);
                   try {
                     hlsArr.current[count].hls.detachMediaElement();
                     hlsArr.current[count].hls.destroy();
@@ -2514,8 +2575,7 @@ const config = {
                 );
 
                 console.log("video id = " + "hls-" + parseInt(count));
-                const url =
-                  wsUrl + ports.current[device.device_name] + device.device_name;
+                const url = getStreamUrlForCamera(device.device_name, count);
                 await createHLS(url, video, count);
                 // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
 
@@ -2599,9 +2659,14 @@ const config = {
   }
 
   async function rotateCameras() {
-    const gridValue = layoutRef.current
-      ? 12
-      : (layout1Ref.current ? 21 : (layout2Ref.current ? 14 : (gridRef.current + 1) * (gridRef.current + 1)));
+    const gridValue = getGridSlotCount(
+      layoutRef.current,
+      layout1Ref.current,
+      layout2Ref.current,
+      gridRef.current
+    );
+    const pageStart = currentPageRef.current * gridValue;
+    const pageEnd = Math.min(pageStart + gridValue, TOTAL_GRID_SLOTS);
 
     const allowed = new Set(cameraAccessListRef.current || []);
 
@@ -2620,7 +2685,7 @@ const config = {
     const start = (rotateIndexRef.current || 0) % pool.length;
     let used = 0;
 
-    for (let count = 0; count < gridValue; count++) {
+    for (let count = pageStart; count < pageEnd; count++) {
       const el = document.getElementById("hls-" + parseInt(count));
       if (!el) continue;
 
@@ -2649,7 +2714,7 @@ const config = {
       sessionStorage.setItem(count + "-angle", 0);
       sessionStorage.setItem(count + "-scale", 1);
 
-      const url = wsUrl + ports.current[camName] + camName;
+      const url = getStreamUrlForCamera(camName, count);
 
       try {
         if (videoLoaded.current[count] && hlsArr.current[count]?.hls) {
@@ -2679,7 +2744,7 @@ const config = {
     //     return
     // }
     // lastReload.current = Date.now()
-    for (let i = 0; i < (grid + 1) * (grid + 1); i++) {
+    for (let i = currentPageStart; i < currentPageEnd; i++) {
       reloadVideo(i);
     }
   }
@@ -2744,8 +2809,7 @@ const config = {
         // }
         console.log("entered-" + count);
         // removeVideo(videoCount)
-        const url =
-          wsUrl + ports.current[device.device_name] + device.device_name;
+        const url = getStreamUrlForCamera(device.device_name, count);
         console.log("livestream is " + url);
         try {
           hlsArr.current[count].hls.detachMediaElement();
@@ -2780,8 +2844,7 @@ const config = {
         // console.log("text = " + document.getElementById('cen-' + parseInt(count)).innerText)
 
         // console.log("video id = " + 'hls-' + parseInt(count))
-        const url =
-          wsUrl + ports.current[device.device_name] + device.device_name;
+        const url = getStreamUrlForCamera(device.device_name, count);
         await createHLS(url, video, count);
         console.log("else-" + count);
         // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
@@ -3278,6 +3341,35 @@ const config = {
     handleVideoRotateModal();
   }
 
+  async function toggleBrowserFullscreen(targetId) {
+    const target = document.getElementById(targetId);
+    if (!target) return;
+
+    try {
+      if (document.fullscreenElement === target) {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        }
+        return;
+      }
+
+      if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+
+      const requestFullscreen =
+        target.requestFullscreen ||
+        target.webkitRequestFullscreen ||
+        target.msRequestFullscreen;
+
+      if (requestFullscreen) {
+        await requestFullscreen.call(target);
+      }
+    } catch (error) {
+      console.error("browser fullscreen failed", error);
+    }
+  }
+
   function clickToMove(event) {
     if (clickTimeout.current != null) {
       return;
@@ -3432,6 +3524,14 @@ const config = {
     );
   }
 
+  function goToPreviousPage() {
+    setCurrentPage((prev) => Math.max(0, prev - 1));
+  }
+
+  function goToNextPage() {
+    setCurrentPage((prev) => Math.min(totalGridPages - 1, prev + 1));
+  }
+
   // function recordClip(){
   //   if(startVideo==false){
   //     setStartVideo(true)
@@ -3440,7 +3540,7 @@ const config = {
   // }
 
   return (
-    <>
+    <div id="lllivestream-page">
       <Navbar />
       <AlarmModal
         show={showAlarmModal}
@@ -3453,7 +3553,7 @@ const config = {
         onArchive={handleArchiveLogs}
       />
       <div id="snackbar">Motion Detected</div>
-      <div className="w-full text-left bg-gray-800">
+      <div className="w-full text-left bg-gray-800 flex flex-wrap items-start">
         <button
           onClick={() => setIsActive((current) => !current)}
           className="mt-1 mb-1.5 ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
@@ -3842,6 +3942,18 @@ const config = {
             >
               Reload All <FontAwesomeIcon className="ml-1" icon={faRefresh} />
             </button>
+            <button
+              onClick={togglePrimaryStreamMode}
+              className={`mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 focus:outline-none ${primaryStreamEnabled ? "bg-blue-700 focus:ring-blue-800" : "bg-gray-600 focus:ring-blue-800"} hover:bg-blue-700`}
+              type="button"
+            >
+              <span className="inline-flex items-center whitespace-nowrap">
+                <span className="mr-2">{primaryStreamEnabled ? "Primary Stream" : "Secondary Stream"}</span>
+                <span className={`relative inline-block h-4 w-8 rounded-full ${primaryStreamEnabled ? "bg-blue-300" : "bg-gray-400"}`}>
+                  <span className={`absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white transition-transform duration-200 ${primaryStreamEnabled ? "translate-x-4" : "translate-x-0"}`}></span>
+                </span>
+              </span>
+            </button>
             {/* <button
               onClick={() => {
                 setEventPopUp((popUp) => {
@@ -3999,6 +4111,18 @@ const config = {
             Reload All <FontAwesomeIcon className="ml-1" icon={faRefresh} />
           </button>
           <button
+            onClick={togglePrimaryStreamMode}
+            className={`mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 focus:outline-none ${primaryStreamEnabled ? "bg-blue-700 focus:ring-blue-800" : "bg-gray-600 focus:ring-blue-800"} hover:bg-blue-700`}
+            type="button"
+          >
+            <span className="inline-flex items-center whitespace-nowrap">
+              <span className="mr-2">{primaryStreamEnabled ? "Primary Stream" : "Secondary Stream"}</span>
+              <span className={`relative inline-block h-4 w-8 rounded-full ${primaryStreamEnabled ? "bg-blue-300" : "bg-gray-400"}`}>
+                <span className={`absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white transition-transform duration-200 ${primaryStreamEnabled ? "translate-x-4" : "translate-x-0"}`}></span>
+              </span>
+            </span>
+          </button>
+          <button
             onClick={() => setShowAlarmModal(true)}
             className="mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-indigo-800"
             type="button"
@@ -4050,54 +4174,97 @@ const config = {
             )}
           </button> */}
         </div>
-        <button
-          onClick={() => {
-            localStorage.setItem(
-              "darkMode",
-              darkMode == "false" ? "true" : "false"
-            );
-            // console.log("dark mode is"+!darkMode)
-            setDarkMode((darkMode) => {
-              if (darkMode == "false") return "true";
-              else return "false";
-            });
-          }}
-          style={{ paddingBottom: "0.3rem" }}
-          className="mt-2 ml-2 absolute right-0 text-white focus:ring-4 rounded-md text-xs px-2.5 pt-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
-        >
-          {darkMode != "false" ? (
-            <label
-              htmlFor="Event Pop-Up Off"
-              className=" inline-flex items-center cursor-pointer"
-            >
-              <FaSun />
-            </label>
-          ) : (
-            <label
-              htmlFor="Event Pop-Up On"
-              className=" inline-flex items-center cursor-pointer"
-            >
-              <FaMoon />
-            </label>
-          )}
-        </button>
-        <button
-          id="ptz-open"
-          onClick={() =>
-            setPtzActive((current) => {
-              if (current) return current;
-              else return !current;
-            })}
-          className="mt-2 mb-1.5 ml-2 absolute right-12 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
-          type="button"
-          data-drawer-target="drawer-right"
-          data-drawer-hide="drawer-right"
-          data-drawer-show="drawer-right"
-          data-drawer-placement="right"
-          aria-controls="drawer-right"
-        >
-          PTZ <FontAwesomeIcon className="ml-1" icon={faArrows} />
-        </button>
+        <div className="hidden md:inline-flex ml-auto mt-2 mr-2 items-center">
+          <button
+            onClick={goToPreviousPage}
+            disabled={currentPage === 0}
+            title={`Previous page (${currentPage + 1}/${totalGridPages})`}
+            className={`mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 focus:outline-none focus:ring-blue-800 ${currentPage === 0 ? "bg-gray-700 opacity-50 cursor-not-allowed" : "bg-gray-600 hover:bg-blue-700"}`}
+            type="button"
+          >
+            <FontAwesomeIcon icon={faArrowLeft} />
+          </button>
+          <button
+            onClick={goToNextPage}
+            disabled={currentPage >= totalGridPages - 1}
+            title={`Next page (${currentPage + 1}/${totalGridPages})`}
+            className={`mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 focus:outline-none focus:ring-blue-800 ${currentPage >= totalGridPages - 1 ? "bg-gray-700 opacity-50 cursor-not-allowed" : "bg-gray-600 hover:bg-blue-700"}`}
+            type="button"
+          >
+            <FontAwesomeIcon icon={faArrowRight} />
+          </button>
+          <button
+            onClick={() => toggleBrowserFullscreen("lllivestream-page")}
+            title={
+              browserFullscreenElementId === "lllivestream-page"
+                ? "Exit page fullscreen"
+                : "Fullscreen page"
+            }
+            aria-label={
+              browserFullscreenElementId === "lllivestream-page"
+                ? "Exit page fullscreen"
+                : "Fullscreen page"
+            }
+            className="mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            type="button"
+          >
+            <FontAwesomeIcon
+              icon={
+                browserFullscreenElementId === "lllivestream-page"
+                  ? faCompress
+                  : faExpand
+              }
+            />
+          </button>
+          <button
+            id="ptz-open"
+            onClick={() =>
+              setPtzActive((current) => {
+                if (current) return current;
+                else return !current;
+              })}
+            className="mb-1.5 ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            type="button"
+            data-drawer-target="drawer-right"
+            data-drawer-hide="drawer-right"
+            data-drawer-show="drawer-right"
+            data-drawer-placement="right"
+            aria-controls="drawer-right"
+          >
+            PTZ <FontAwesomeIcon className="ml-1" icon={faArrows} />
+          </button>
+          <button
+            onClick={() => {
+              localStorage.setItem(
+                "darkMode",
+                darkMode == "false" ? "true" : "false"
+              );
+              setDarkMode((darkMode) => {
+                if (darkMode == "false") return "true";
+                else return "false";
+              });
+            }}
+            style={{ paddingBottom: "0.3rem" }}
+            className="mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 pt-1.5 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            type="button"
+          >
+            {darkMode != "false" ? (
+              <label
+                htmlFor="Event Pop-Up Off"
+                className=" inline-flex items-center cursor-pointer"
+              >
+                <FaSun />
+              </label>
+            ) : (
+              <label
+                htmlFor="Event Pop-Up On"
+                className=" inline-flex items-center cursor-pointer"
+              >
+                <FaMoon />
+              </label>
+            )}
+          </button>
+        </div>
         {/* <button onClick={() => setRotate(rotate => !rotate)} className={"mt-1 mb-1 ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 hover:bg-blue-700 focus:outline-none focus:ring-blue-800 " + (rotate ? " bg-blue-700" : " bg-gray-600")} type="button">
           Rotate<FontAwesomeIcon className='ml-1' icon={faRetweet} />
         </button> */}
@@ -4674,6 +4841,33 @@ const config = {
             {(() => {
               let list = [];
               for (let i = 0; i < 225; i++) {
+                const pageIndex = i - currentPageStart;
+                const isVisibleOnPage =
+                  pageIndex >= 0 && pageIndex < visibleGridSlotCount;
+                const standardGridClass =
+                  grid == 0
+                    ? " fb-100 "
+                    : grid == 1
+                      ? " fb-50"
+                      : grid == 2
+                        ? " fb-33"
+                        : grid == 3
+                          ? " fb-25"
+                          : grid == 4
+                            ? " fb-20"
+                            : grid == 5
+                              ? " fb-16"
+                              : grid == 6
+                                ? " fb-14"
+                                : grid == 7
+                                  ? " fb-12"
+                                  : grid == 8
+                                    ? " fb-11"
+                                    : grid == 9
+                                      ? " fb-10"
+                                      : grid == 14
+                                        ? " fb-5"
+                                        : " hidden";
                 // if (layout && i > 20) break;
                 list.push(
                   <div
@@ -4683,53 +4877,14 @@ const config = {
                       fullscreen(e);
                       videoSource();
                     }}
-                    className={layout && i <= 11 ? `item-${i + 1} vid-div` : layout1 && i <= 20 ? `_2item-${i + 1} vid-div` : layout2 && i <= 13 ? `_3item-${i + 1} vid-div` :
-                      "vid-div" + (layout && i > 11 ? ' hidden' : '') + (layout1 && i > 20 ? ' hidden' : '') + (layout2 && i > 13 ? ' hidden' : '') +
-                      (grid == 0
-                        ? i <= 0
-                          ? " fb-100 "
-                          : " hidden"
-                        : grid == 1
-                          ? i <= 3
-                            ? " fb-50"
-                            : " hidden"
-                          : grid == 2
-                            ? i <= 8
-                              ? " fb-33"
-                              : " hidden"
-                            : grid == 3
-                              ? i <= 15
-                                ? " fb-25"
-                                : " hidden"
-                              : grid == 4
-                                ? i <= 24
-                                  ? " fb-20"
-                                  : " hidden"
-                                : grid == 5
-                                  ? i <= 35
-                                    ? " fb-16"
-                                    : " hidden"
-                                  : grid == 6
-                                    ? i <= 48
-                                      ? " fb-14"
-                                      : " hidden"
-                                    : grid == 7
-                                      ? i <= 63
-                                        ? " fb-12"
-                                        : " hidden"
-                                      : grid == 8
-                                        ? i <= 80
-                                          ? " fb-11"
-                                          : " hidden"
-                                        : grid == 9
-                                          ? i <= 99
-                                            ? " fb-10"
-                                            : " hidden"
-                                          : grid == 14
-                                            ? i <= 224
-                                              ? " fb-5"
-                                              : " hidden"
-                                            : " hidden") + (selectedIndex === i ? " selected" : "")
+                    className={
+                      layout && isVisibleOnPage
+                        ? `item-${pageIndex + 1} vid-div`
+                        : layout1 && isVisibleOnPage
+                          ? `_2item-${pageIndex + 1} vid-div`
+                          : layout2 && isVisibleOnPage
+                            ? `_3item-${pageIndex + 1} vid-div`
+                            : "vid-div" + (isVisibleOnPage ? standardGridClass : " hidden") + (selectedIndex === i ? " selected" : "")
                     }
                   >
                     <div
@@ -4741,24 +4896,38 @@ const config = {
                         <button
                           className="cursor-pointer ml-1 mt-1 text-xs hover:text-blue-400"
                           onClick={() => snapshot(i)}
+                          title="Snapshot"
+                          aria-label="Snapshot"
                         >
                           <FontAwesomeIcon className="mr-2" icon={faCamera} />
                         </button>
-                        <button onClick={() => reloadVideo(i)}>
+                        <button
+                          onClick={() => reloadVideo(i)}
+                          title="Reload stream"
+                          aria-label="Reload stream"
+                        >
                           <FontAwesomeIcon
                             className="cursor-pointer mr-2 hover:text-blue-400"
                             icon={faRefresh}
                           />
                         </button>
                         {startStopRecording[i] ? (
-                          <button onClick={() => startRecording(i)}>
+                          <button
+                            onClick={() => startRecording(i)}
+                            title="Start recording"
+                            aria-label="Start recording"
+                          >
                             <FontAwesomeIcon
                               className="cursor-pointer mr-2 hover:text-blue-400"
                               icon={faRecordVinyl}
                             />
                           </button>
                         ) : (
-                          <button onClick={() => stopRecording(i)}>
+                          <button
+                            onClick={() => stopRecording(i)}
+                            title="Stop recording"
+                            aria-label="Stop recording"
+                          >
                             <FontAwesomeIcon
                               className="cursor-pointer mr-2 text-red-500"
                               icon={faRecordVinyl}
@@ -4766,16 +4935,46 @@ const config = {
                             />
                           </button>
                         )}
-                        <button onClick={() => handleInstant(i)}>
+                        <button
+                          onClick={() => handleInstant(i)}
+                          title="Instant replay"
+                          aria-label="Instant replay"
+                        >
                           <FontAwesomeIcon
                             className="cursor-pointer mr-2 hover:text-blue-400"
                             icon={faBolt}
                           />
                         </button>
-                        <button onClick={() => videoRotate(i)}>
+                        <button
+                          onClick={() => videoRotate(i)}
+                          title="Rotate video"
+                          aria-label="Rotate video"
+                        >
                           <FontAwesomeIcon
                             className="cursor-pointer mr-2 hover:text-blue-400"
                             icon={faRotateRight}
+                          />
+                        </button>
+                        <button
+                          onClick={() => toggleBrowserFullscreen("vid-div-" + i)}
+                          title={
+                            browserFullscreenElementId === "vid-div-" + i
+                              ? "Exit browser fullscreen"
+                              : "Browser fullscreen"
+                          }
+                          aria-label={
+                            browserFullscreenElementId === "vid-div-" + i
+                              ? "Exit browser fullscreen"
+                              : "Browser fullscreen"
+                          }
+                        >
+                          <FontAwesomeIcon
+                            className="cursor-pointer mr-2 hover:text-blue-400"
+                            icon={
+                              browserFullscreenElementId === "vid-div-" + i
+                                ? faCompress
+                                : faExpand
+                            }
                           />
                         </button>
                       </div>
@@ -4794,7 +4993,11 @@ const config = {
                           id={"id-" + i}
                         ></div>
                       </span>
-                      <button onClick={() => removeVideo(i)}>
+                      <button
+                        onClick={() => removeVideo(i)}
+                        title="Remove camera"
+                        aria-label="Remove camera"
+                      >
                         <FontAwesomeIcon
                           className="cursor-pointer mr-2 hover:text-red-500"
                           icon={faRectangleXmark}
@@ -4864,25 +5067,43 @@ const config = {
                   <button
                     className="ml-1 mt-1 text-xs"
                     onClick={() => snapshot(225)}
+                    title="Snapshot"
+                    aria-label="Snapshot"
                   >
                     <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faCamera} />
                   </button>
-                  <button onClick={() => reloadVideo(225)}>
+                  <button
+                    onClick={() => reloadVideo(225)}
+                    title="Reload stream"
+                    aria-label="Reload stream"
+                  >
                     <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faRefresh} />
                   </button>
                   {startStopRecording[225] ? (
-                    <button onClick={() => startRecording(225)}>
+                    <button
+                      onClick={() => startRecording(225)}
+                      title="Start recording"
+                      aria-label="Start recording"
+                    >
                       <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faRecordVinyl} />
                     </button>
                   ) : (
-                    <button onClick={() => stopRecording(225)}>
+                    <button
+                      onClick={() => stopRecording(225)}
+                      title="Stop recording"
+                      aria-label="Stop recording"
+                    >
                       <FontAwesomeIcon
                         className="mr-2 text-red-500"
                         icon={faRecordVinyl}
                       />
                     </button>
                   )}
-                  <button onClick={() => handleInstant(225)}>
+                  <button
+                    onClick={() => handleInstant(225)}
+                    title="Instant replay"
+                    aria-label="Instant replay"
+                  >
                     <FontAwesomeIcon
                       className="cursor-pointer mr-2 hover:text-blue-400"
                       icon={faBolt}
@@ -4890,13 +5111,46 @@ const config = {
                   </button>
                   {
                     zoomState ?
-                      <button className="mr-2 cursor-pointer text-red-400" onClick={() => resetZoom()}>
+                      <button
+                        className="mr-2 cursor-pointer text-red-400"
+                        onClick={() => resetZoom()}
+                        title="Reset zoom"
+                        aria-label="Reset zoom"
+                      >
                         <FontAwesomeIcon className="mr-2 cursor-pointer text-blue-400" icon={faSearchMinus} />
                       </button> :
-                      <button id="toggle-zoom" className="mr-2 cursor-pointer hover:text-blue-400" onClick={() => toggleZoom()}>
+                      <button
+                        id="toggle-zoom"
+                        className="mr-2 cursor-pointer hover:text-blue-400"
+                        onClick={() => toggleZoom()}
+                        title="Enable zoom"
+                        aria-label="Enable zoom"
+                      >
                         <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faSearchPlus} />
                       </button>
                   }
+                  <button
+                    onClick={() => toggleBrowserFullscreen("vid-div-full")}
+                    title={
+                      browserFullscreenElementId === "vid-div-full"
+                        ? "Exit browser fullscreen"
+                        : "Browser fullscreen"
+                    }
+                    aria-label={
+                      browserFullscreenElementId === "vid-div-full"
+                        ? "Exit browser fullscreen"
+                        : "Browser fullscreen"
+                    }
+                  >
+                    <FontAwesomeIcon
+                      className="cursor-pointer mr-2 hover:text-blue-400"
+                      icon={
+                        browserFullscreenElementId === "vid-div-full"
+                          ? faCompress
+                          : faExpand
+                      }
+                    />
+                  </button>
                 </div>
 
                 <span className="flex">
@@ -4914,13 +5168,17 @@ const config = {
                     id={"id-225"}
                   ></div>
                 </span>
-                <button onClick={(e) => {
-                  resetZoom();
-                  if (zoomEnabled.current) toggleZoom();
-                  setRemoveGrid(false)
-                  exitfull()
-                }
-                }>
+                <button
+                  onClick={(e) => {
+                    resetZoom();
+                    if (zoomEnabled.current) toggleZoom();
+                    setRemoveGrid(false)
+                    exitfull()
+                  }
+                  }
+                  title="Exit fullscreen"
+                  aria-label="Exit fullscreen"
+                >
                   <FontAwesomeIcon className="mr-2" icon={faRectangleXmark} />
                 </button>
               </div>
@@ -5004,6 +5262,6 @@ const config = {
         </div>
       </div >
       {/* <ToastContainer /> */}
-    </>
+    </div>
   );
 }

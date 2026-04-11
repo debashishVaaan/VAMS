@@ -89,7 +89,7 @@ export default function AlternateNav() {
       // await logActivity(`Logged out`);
 
       if (apiUrl) {
-        await axios.post(apiUrl + "auth/logout/").catch(() => {});
+        await axios.post(apiUrl + "auth/logout/").catch(() => { });
       }
 
       clearStoredAuth();
@@ -207,17 +207,37 @@ export default function AlternateNav() {
               alt="VaaanInfra"
             />
           </Link>
-        </div>
-
-        {/* Center Title - Always visible, responsive */}
-        <div className="text-center flex-grow">
-          {/* <span className="hidden xs:block text-white font-bold text-sm sm:text-base md:text-lg lg:text-xl xl:text-xl"> */}
-          <span className="titleHeading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
+          <span style={{ whiteSpace: 'nowrap' }} className="!no-wrap ml-12 titleHeading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
             Video Analytics and Management System
           </span>
         </div>
 
-        <div className="flex items-center space-x-2">
+        {/* Center Title - Always visible, responsive */}
+        <div className="text-center flex-grow">
+
+          {/* <span className="titleHeading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl mr-48">
+            Video Analytics and Management System
+          </span> */}
+          {/* <span className="hidden xs:block text-white font-bold text-sm sm:text-base md:text-lg lg:text-xl xl:text-xl"> */}
+          {/* <span style={{ whiteSpace: 'nowrap' }} className=" titleHeading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
+            <img
+              src={`${process.env.PUBLIC_URL}/National_Highways_Authority_of_India_logo.svg.png`}
+              alt="NHAI Logo"
+              className="h-6 nhai-logo w-auto mr-4"
+            />
+            Delhi - Saharanpur Package-2
+          </span> */}
+        </div>
+
+        <div className="flex gap-8 items-center space-x-2">
+          <span style={{ whiteSpace: 'nowrap' }} className=" titleHeading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
+            <img
+              src={`${process.env.PUBLIC_URL}/National_Highways_Authority_of_India_logo.svg.png`}
+              alt="NHAI Logo"
+              className="h-6 nhai-logo w-auto mr-4"
+            />
+            Delhi - Saharanpur Package-2
+          </span>
           {/* Username and Current Time */}
 
           {/* User Icon with Dropdown */}
@@ -307,14 +327,14 @@ export default function AlternateNav() {
 
               {/* Menu Options */}
               <ul className="py-2 text-sm text-center divide-y divide-gray-600">
-                <li>
+                {/* <li>
                   <Link
                     to="/Users"
                     className="block px-4 py-2 transition hover:bg-gray-700 hover:text-white rounded-md"
                   >
                     Your Profile
                   </Link>
-                </li>
+                </li> */}
                 <li className="px-4 py-2 transition hover:bg-gray-700 hover:text-white rounded-md text-center">
                   {loginUserName ? (
                     <button onClick={() => setIsModalOpen(true)} className="w-full">

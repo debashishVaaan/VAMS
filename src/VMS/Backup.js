@@ -64,6 +64,7 @@ export default function LLLive() {
     const [irCutFilter, setIrCutFilter] = useState(false)
     const [wideDynamicRange, setDynamicRange] = useState(false)
     const [whiteBalance, setWhiteBalance] = useState(false)
+    const defaultPoster = process.env.PUBLIC_URL + (localStorage.getItem('darkMode') !== 'false' ? '/dark-load-modern.jpeg' : '/vid-load-modern.png')
     var hlsArr = useRef([])
     // const [showModal, setShowModal] = useState(false)
     // const [hlsArr, setHlsArr] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}]);
@@ -2419,7 +2420,7 @@ export default function LLLive() {
                                                 <FontAwesomeIcon className='cursor-pointer mr-2' icon={faRectangleXmark} />
                                             </button>
                                         </div>
-                                        <video onEnded={(e) => { checkwait(e) }} onWaiting={(e) => { checkwait(e) }} onPlaying={(e) => { checkplay(e) }} onStalled={(e) => { checkwait(e) }} onSuspend={(e) => { checkwait(e) }} muted onError={(e) => { e.preventDefault() }} draggable="true" onDragStart={(ev) => dragStartHandleVideo(ev)} onDragOver={(ev) => dragOverHandler(ev)} onDrop={(ev) => { dropHandler(ev) }} autoPlay id={'hls-' + i} poster={process.env.PUBLIC_URL + 'vid-load.png'} className='vid'></video>
+                                        <video onEnded={(e) => { checkwait(e) }} onWaiting={(e) => { checkwait(e) }} onPlaying={(e) => { checkplay(e) }} onStalled={(e) => { checkwait(e) }} onSuspend={(e) => { checkwait(e) }} muted onError={(e) => { e.preventDefault() }} draggable="true" onDragStart={(ev) => dragStartHandleVideo(ev)} onDragOver={(ev) => dragOverHandler(ev)} onDrop={(ev) => { dropHandler(ev) }} autoPlay id={'hls-' + i} poster={defaultPoster} className='vid'></video>
                                     </div>
                                 )
                             }
@@ -2452,7 +2453,7 @@ export default function LLLive() {
                                     <FontAwesomeIcon className='mr-2' icon={faRectangleXmark} />
                                 </button>
                             </div>
-                            <video onEnded={(e) => { checkwait(e) }} onWaiting={(e) => { checkwait(e) }} onPlaying={(e) => { checkplay(e) }} onStalled={(e) => { checkwait(e) }} onSuspend={(e) => { checkwait(e) }} muted onError={(e) => { e.preventDefault() }} draggable="true" onDragStart={(ev) => dragStartHandleVideo(ev)} onDragOver={(ev) => dragOverHandler(ev)} onDrop={(ev) => { dropHandler(ev) }} autoPlay id={'hls-225'} poster={process.env.PUBLIC_URL + 'vid-load.png'} className='vid'></video>
+                            <video onEnded={(e) => { checkwait(e) }} onWaiting={(e) => { checkwait(e) }} onPlaying={(e) => { checkplay(e) }} onStalled={(e) => { checkwait(e) }} onSuspend={(e) => { checkwait(e) }} muted onError={(e) => { e.preventDefault() }} draggable="true" onDragStart={(ev) => dragStartHandleVideo(ev)} onDragOver={(ev) => dragOverHandler(ev)} onDrop={(ev) => { dropHandler(ev) }} autoPlay id={'hls-225'} poster={defaultPoster} className='vid'></video>
                         </div>
                         <RotateModal showRotate={showRotate} setRotate={setRotate} onClose={handleRotateClose} />
                         <SnapModal dataUrl={dataUrl.current} showSnap={showSnap} onClose={handleSnapClose} />

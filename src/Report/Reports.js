@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import { jsPDF } from "jspdf";
 import "../UserRoles/ReportUsers.css"
-import "jspdf-autotable";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { TbReportSearch } from "react-icons/tb";
@@ -15,6 +13,14 @@ import { ToastContainer, toast } from "react-toastify";
 const formatDate = (dateString) => {
   const date = new Date(dateString);
   return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+};
+
+const loadJsPdf = async () => {
+  const [{ jsPDF }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+  return jsPDF;
 };
 
 function Report() {
@@ -181,13 +187,14 @@ function Report() {
   }, [apiUrl, customRange, username]);
 
 
-  const generateUsersActivitiesPdf = () => {
+  const generateUsersActivitiesPdf = async () => {
 
     if (!hasPermission("report", "report generate")) {
       toast.error(`You do not have permission generate report`);
       return;
     }
 
+    const jsPDF = await loadJsPdf();
     const doc = new jsPDF({
       unit: "mm",
       format: [210, 250],
@@ -292,11 +299,12 @@ function Report() {
   };
 
   // Users report function
-  const generatePdf = () => {
+  const generatePdf = async () => {
     if (!hasPermission("report", "report generate")) {
       toast.error(`You do not have permission generate report`);
       return;
     }
+    const jsPDF = await loadJsPdf();
     const doc = new jsPDF({
       unit: "mm",
       format: [210, 250],
@@ -389,11 +397,12 @@ function Report() {
   };
 
   // Camera report function (unchanged)
-  const generateCameraReport = () => {
+  const generateCameraReport = async () => {
     if (!hasPermission("report", "report generate")) {
       toast.error(`You do not have permission generate report`);
       return;
     }
+    const jsPDF = await loadJsPdf();
     const doc = new jsPDF({
       unit: "mm",
       format: [297, 210], // Landscape orientation
@@ -538,6 +547,7 @@ function Report() {
       toast.error(`You do not have permission generate report`);
       return;
     }
+    const jsPDF = await loadJsPdf();
     const filteredEventsData = eventsData.filter((event) => {
       const eventDate = new Date(event.created_at);
       return (

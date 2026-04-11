@@ -194,11 +194,15 @@ import Navbar from "../Components/Navbar";
 import "./EventsList.css"; // Add appropriate CSS styles
 import { usePagination, DOTS } from "./usePagination";
 import { FaClipboardList } from "react-icons/fa6";
-import jsPDF from "jspdf";
 
 const formatDate = (dateString) => {
   const date = new Date(dateString);
   return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+};
+
+const loadJsPdf = async () => {
+  const { jsPDF } = await import("jspdf");
+  return jsPDF;
 };
 
 function EventsList() {
@@ -250,6 +254,7 @@ function EventsList() {
     setSelectedImage(null);
   };
   const generatePDF = async () => {
+    const jsPDF = await loadJsPdf();
     const doc = new jsPDF();
     let yOffset = 10;
 
