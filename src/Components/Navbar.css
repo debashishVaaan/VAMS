@@ -1,0 +1,15 @@
+.navbar-title-heading {
+  font-family: math;
+}
+
+@media (max-width: 430px) {
+  .navbar-title-heading {
+    display: none;
+  }
+}
+
+@media only screen and (max-width: 480px) {
+  .navbar-nhai-logo {
+    height: 2rem !important;
+  }
+}

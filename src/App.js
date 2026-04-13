@@ -1,10 +1,16 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import Navbar from "./Components/Navbar";
+import LoadingScreen from "./Components/LoadingScreen";
 import { useTheme } from "./ThemeContext";
 
 const India2 = lazy(() => import("./VidsMap/India2"));
 
-const MapLoader = () => <div style={{ padding: "16px" }}>Loading map...</div>;
+const MapLoader = () => (
+  <LoadingScreen
+    title="Loading Map"
+    message="Initializing the surveillance map, live devices, and camera overlays."
+  />
+);
 
 function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);

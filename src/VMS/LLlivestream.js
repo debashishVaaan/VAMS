@@ -12,7 +12,7 @@ import {
   FaSun,
   FaVideo,
 } from "react-icons/fa";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
 import axios from "axios";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -74,6 +74,7 @@ import { BiSolidLayout } from "react-icons/bi";
 import { VscLayoutPanelLeft } from "react-icons/vsc";
 import { useEvents } from "../EventsContext";
 import PermissionRequestModal from "../Components/PermissionRequestModal";
+import { isPtzAccessEnabled } from "../pageAccess";
 
 const STREAM_POSTER_STATUS = {
   IDLE: "idle",
@@ -84,12 +85,17 @@ const STREAM_POSTER_STATUS = {
 const TOTAL_GRID_SLOTS = 225;
 const STREAM_RETRY_INTERVAL_MS = 2500;
 const STREAM_OFFLINE_THRESHOLD_ATTEMPT = 3;
+const STATUS_REFRESH_INTERVAL_MS = 60 * 1000;
+const STREAM_STATUS_SHARDS = [0, 1, 2, 3, 4];
+const EMPTY_CAMERA_STATUS = Object.freeze({ live: null, recording: null });
+const PRIMARY_STREAM_STORAGE_KEY = "lllivestream-primary_stream_enabled";
 
 export default function LLLive() {
   const [motioncamera, setmotioncamera] = useState("");
   const {
     hasCameraPermission,
     getCameraAccess,
+    getPageAccess,
     onPermissionEvent,
     getPtzLock,
     isPtzLockedForUser,
@@ -100,6 +106,7 @@ export default function LLLive() {
   const [cameraAccessList, setCameraAccessList] = useState(() => getCameraAccess());
   const [ptzLocks, setPtzLocks] = useState({});
   const [browserFullscreenElementId, setBrowserFullscreenElementId] = useState(null);
+  const ptzGloballyEnabled = isPtzAccessEnabled(getPageAccess());
   const lastPtzToastRef = useRef({});
   const motionSocketRef = useRef(null);
   const ptzPendingRef = useRef({});
@@ -122,6 +129,7 @@ export default function LLLive() {
   const layout2Ref = useRef(false);
   const cameraAccessListRef = useRef([]);
   const currentPageRef = useRef(0);
+  const initialLiveAutoPlayRef = useRef(false);
 
   const roleRank = (role) => {
     const r = (role || "").toString().trim().toLowerCase();
@@ -419,7 +427,7 @@ export default function LLLive() {
     const doSend = () => {
       const socket = motionSocketRef.current;
       if (!socket || socket.readyState !== WebSocket.OPEN) {
-        toast.error("PTZ websocket is not connected", { position: "top-right", autoClose: 3000 });
+        console.warn("PTZ websocket is not connected");
         return;
       }
 
@@ -428,7 +436,7 @@ export default function LLLive() {
         const pending = ptzPendingRef.current[requestId];
         if (pending) {
           delete ptzPendingRef.current[requestId];
-          toast.error("PTZ command timed out", { position: "top-right", autoClose: 3000 });
+          console.warn("PTZ command timed out", requestId);
         }
       }, 12000);
 
@@ -455,7 +463,7 @@ export default function LLLive() {
       } catch (e) {
         clearTimeout(timeoutId);
         delete ptzPendingRef.current[requestId];
-        toast.error("Failed to send PTZ command", { position: "top-right", autoClose: 3000 });
+        console.error("Failed to send PTZ command", e);
       }
     };
 
@@ -468,6 +476,7 @@ export default function LLLive() {
   };
   const [smallRotate, setSmallRotate] = useState(false);
   const [smallGrid, setSmallGrid] = useState(false);
+  const [desktopGridOpen, setDesktopGridOpen] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
 
@@ -487,6 +496,14 @@ export default function LLLive() {
   const [layout1, setLayout1] = useState(false);
   const [layout2, setLayout2] = useState(false);
   const [removeGrid, setRemoveGrid] = useState(false)
+
+  useEffect(() => {
+    if (removeGrid) {
+      setSmallGrid(false);
+      setDesktopGridOpen(false);
+    }
+  }, [removeGrid]);
+
   const api_node = localStorage.getItem("api_node");
   const apiUrl = localStorage.getItem("api");
   const wsUrl = localStorage.getItem("ws");
@@ -545,6 +562,7 @@ export default function LLLive() {
   var rotateList = useRef([]);
   var dataUrl = useRef([]);
   var idmap = useRef({});
+  const cameraDevicesRef = useRef([]);
   const [ptzAndImage, setPtzAndImage] = useState(false);
 
   // const [customRotate, setCustomRotate] = useState(false)
@@ -554,14 +572,24 @@ export default function LLLive() {
   // const [rotateList, setRotateList] = useState([])
   // const [dataUrl, setDataUrl] = useState("")
   const [ptzActive, setPtzActive] = useState(false);
+  useEffect(() => {
+    if (!ptzGloballyEnabled && ptzActive) {
+      setPtzActive(false);
+    }
+  }, [ptzActive, ptzGloballyEnabled]);
   //   var setGriduseRef(2)
   const [grid, setGrid] = useState(3);
   const [groups, setGroups] = useState([]);
+  const [cameraBackendStatus, setCameraBackendStatus] = useState({});
+  const [hasLoadedCameraStatuses, setHasLoadedCameraStatuses] = useState(false);
   const [isActive, setIsActive] = useState(false);
   const [videoCount, setVideoCount] = useState(0);
   const [rotate, setRotate] = useState(0);
   const [currentPage, setCurrentPage] = useState(0);
-  const [primaryStreamEnabled, setPrimaryStreamEnabled] = useState(true);
+  const [primaryStreamEnabled, setPrimaryStreamEnabled] = useState(() => {
+    const storedValue = localStorage.getItem(PRIMARY_STREAM_STORAGE_KEY);
+    return storedValue === null ? true : storedValue === "true";
+  });
   const [showMotion, setShowMotion] = useState(false);
   const [showInstant, setShowInstant] = useState(false);
   const [motionVideo, setMotionVideo] = useState(false);
@@ -735,6 +763,10 @@ export default function LLLive() {
 
   useEffect(() => {
     primaryStreamEnabledRef.current = primaryStreamEnabled;
+    localStorage.setItem(
+      PRIMARY_STREAM_STORAGE_KEY,
+      primaryStreamEnabled ? "true" : "false"
+    );
   }, [primaryStreamEnabled]);
 
   useEffect(() => {
@@ -779,6 +811,7 @@ export default function LLLive() {
   const totalGridPages = Math.max(1, Math.ceil(TOTAL_GRID_SLOTS / visibleGridSlotCount));
   const currentPageStart = getCurrentPageStart(currentPage, visibleGridSlotCount);
   const currentPageEnd = getCurrentPageEnd(currentPage, visibleGridSlotCount);
+  const isToolbarFullscreenMode = removeGrid;
 
   useEffect(() => {
     if (currentPage >= totalGridPages) {
@@ -1053,6 +1086,340 @@ export default function LLLive() {
     const streamPath = getStoredStreamPath(cameraName);
     return getStreamUrlFromPath(streamPath, index);
   }
+
+  function withTrailingSlash(value = "") {
+    if (!value) {
+      return "";
+    }
+    return value.endsWith("/") ? value : `${value}/`;
+  }
+
+  function getStreamStatusUrl(shardIndex) {
+    const baseUrl = withTrailingSlash(wsUrl);
+    if (!baseUrl) {
+      return null;
+    }
+    return `${baseUrl}stream${shardIndex}/camera-status`;
+  }
+
+  function getTileCameraName(index) {
+    const cameraNameFromDom =
+      typeof document !== "undefined"
+        ? document.getElementById("cen-" + parseInt(index))?.innerText || ""
+        : "";
+
+    if (cameraNameFromDom) {
+      return cameraNameFromDom.trim();
+    }
+
+    return getCameraNameFromStoredPath(
+      sessionStorage.getItem("hls-" + parseInt(index))
+    ).trim();
+  }
+
+  function setTileCameraMeta(index, cameraName = "", cameraId = "") {
+    if (typeof document === "undefined") {
+      return;
+    }
+
+    const normalizedIndex = parseInt(index);
+    const center = document.getElementById("cen-" + normalizedIndex);
+    const idElement = document.getElementById("id-" + normalizedIndex);
+    const tileContainer = document.getElementById(
+      normalizedIndex === 225 ? "vid-div-full" : "vid-div-" + normalizedIndex
+    );
+    const safeCameraName = (cameraName || "").trim();
+    const safeCameraId = (cameraId || "").trim();
+    const combinedTitle = [safeCameraName, safeCameraId].filter(Boolean).join(" ");
+
+    if (tileContainer) {
+      tileContainer.classList.toggle("tile-has-camera", Boolean(safeCameraName));
+    }
+
+    if (center) {
+      center.innerText = safeCameraName;
+      center.title = safeCameraName;
+    }
+
+    if (idElement) {
+      idElement.innerText = safeCameraId;
+      idElement.title = combinedTitle || safeCameraId;
+    }
+  }
+
+  function clearTileCameraMeta(index) {
+    setTileCameraMeta(index, "", "");
+  }
+
+  function getCameraStatus(cameraName) {
+    if (!cameraName) {
+      return EMPTY_CAMERA_STATUS;
+    }
+    return cameraBackendStatus[cameraName] || EMPTY_CAMERA_STATUS;
+  }
+
+  function hasStoredSessionCameras() {
+    for (let i = 0; i < TOTAL_GRID_SLOTS; i++) {
+      if (sessionStorage.getItem("hls-" + parseInt(i))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function expandGridToFitMaxIndex(maxIndex) {
+    let nextGrid = grid;
+
+    if (maxIndex > 80) nextGrid = Math.max(grid, 9);
+    else if (maxIndex > 63) nextGrid = Math.max(grid, 8);
+    else if (maxIndex > 48) nextGrid = Math.max(grid, 7);
+    else if (maxIndex > 35) nextGrid = Math.max(grid, 6);
+    else if (maxIndex > 24) nextGrid = Math.max(grid, 5);
+    else if (maxIndex > 15) nextGrid = Math.max(grid, 4);
+    else if (maxIndex > 8) nextGrid = Math.max(grid, 3);
+    else if (maxIndex > 3) nextGrid = Math.max(grid, 2);
+    else if (maxIndex > 0) nextGrid = Math.max(grid, 1);
+
+    if (nextGrid !== grid) {
+      setGrid(nextGrid);
+      sessionStorage.setItem("grid", nextGrid);
+    }
+  }
+
+  async function playDevicesInGrid(
+    devices,
+    { startIndex = videoCount, replaceRotateList = false } = {}
+  ) {
+    let maxElement = 0;
+    let count = startIndex;
+    const playedCameraNames = [];
+
+    for (let device of devices) {
+      const cameraName = device?.device_name;
+      if (!cameraName || !ports.current[cameraName]) {
+        continue;
+      }
+
+      const videoElement = document.getElementById("hls-" + parseInt(count));
+      if (!videoElement) {
+        continue;
+      }
+
+      playedCameraNames.push(cameraName);
+      sessionStorage.setItem(
+        "hls-" + parseInt(count),
+        ports.current[cameraName] + cameraName
+      );
+      sessionStorage.setItem(
+        "id-" + parseInt(count),
+        "(" + idmap.current[cameraName] + ")"
+      );
+
+      videoElement.controls = false;
+      if (videoRotateRef.current[count]) {
+        videoRotateRef.current[count].style.transform = `rotate(${0}deg) scale(${1})`;
+      }
+      sessionStorage.setItem(count + "-angle", 0);
+      sessionStorage.setItem(count + "-scale", 1);
+
+      try {
+        destroyPlayerInstance(count);
+      } catch (e) {
+        console.log(e);
+      }
+
+      videoLoaded.current[count] = true;
+      const url = getStreamUrlForCamera(cameraName, count);
+      await createHLS(url, videoElement, count, { resetAttempts: true });
+      setTileCameraMeta(
+        count,
+        cameraName,
+        "(" + idmap.current[cameraName] + ")"
+      );
+
+      maxElement = Math.max(maxElement, count);
+      count = (count + 1) % TOTAL_GRID_SLOTS;
+    }
+
+    if (playedCameraNames.length) {
+      rotateList.current = replaceRotateList
+        ? Array.from(new Set(playedCameraNames))
+        : Array.from(new Set([...(rotateList.current || []), ...playedCameraNames]));
+      expandGridToFitMaxIndex(maxElement);
+      setVideoCount(count);
+    }
+  }
+
+  function getStatusDotClass(type, value) {
+    if (value !== true) {
+      return "camera-status-dot-off";
+    }
+
+    return type === "live"
+      ? "camera-status-dot-live"
+      : "camera-status-dot-recording";
+  }
+
+  function getStatusTooltip(type, value) {
+    const label = type === "live" ? "Live stream" : "Recording";
+
+    if (value === null) {
+      return `${label} status unavailable`;
+    }
+
+    if (value) {
+      return type === "live"
+        ? "Live stream is active"
+        : "Recording is active";
+    }
+
+    return type === "live"
+      ? "Live stream is inactive"
+      : "Recording is inactive";
+  }
+
+  function renderCameraStatusDots(cameraName, extraClassName = "") {
+    if (!cameraName) {
+      return null;
+    }
+
+    const status = getCameraStatus(cameraName);
+
+    return (
+      <div className={`camera-status-dots ${extraClassName}`.trim()}>
+        <span
+          className="camera-status-dot-shell"
+          title={getStatusTooltip("live", status.live)}
+          aria-label={getStatusTooltip("live", status.live)}
+        >
+          <span
+            className={`camera-status-dot ${getStatusDotClass("live", status.live)}`}
+            aria-hidden="true"
+          />
+          <span className="sr-only">Live status</span>
+        </span>
+        <span
+          className="camera-status-dot-shell"
+          title={getStatusTooltip("recording", status.recording)}
+          aria-label={getStatusTooltip("recording", status.recording)}
+        >
+          <span
+            className={`camera-status-dot ${getStatusDotClass("recording", status.recording)}`}
+            aria-hidden="true"
+          />
+          <span className="sr-only">Recording status</span>
+        </span>
+      </div>
+    );
+  }
+
+  function extractUniqueDevices(groupData = []) {
+    const devicesByName = new Map();
+
+    (groupData || []).forEach((group) => {
+      const devices = group.all_cameras_group ? group.all_cameras : group.camera_groups;
+      (devices || []).forEach((device) => {
+        if (!device?.device_name || devicesByName.has(device.device_name)) {
+          return;
+        }
+        devicesByName.set(device.device_name, device);
+      });
+    });
+
+    return Array.from(devicesByName.values());
+  }
+
+  const cameraStatusSummary = useMemo(() => {
+    const uniqueDevices = extractUniqueDevices(groups);
+
+    return uniqueDevices.reduce(
+      (summary, device) => {
+        const status = getCameraStatus(device?.device_name);
+
+        summary.total += 1;
+        if (status.live === true) {
+          summary.live += 1;
+        }
+        if (status.recording === true) {
+          summary.recording += 1;
+        }
+
+        return summary;
+      },
+      { total: 0, live: 0, recording: 0 }
+    );
+  }, [groups, cameraBackendStatus]);
+
+  const refreshCameraStatuses = useCallback(async (devicesInput) => {
+    const devices = Array.isArray(devicesInput) && devicesInput.length
+      ? devicesInput
+      : cameraDevicesRef.current;
+
+    if (!devices.length) {
+      setCameraBackendStatus({});
+      setHasLoadedCameraStatuses(false);
+      return;
+    }
+
+    const nextStatus = {};
+    devices.forEach((device) => {
+      if (device?.device_name) {
+        nextStatus[device.device_name] = { ...EMPTY_CAMERA_STATUS };
+      }
+    });
+
+    const shardIndexes = STREAM_STATUS_SHARDS.filter((shardIndex) =>
+      devices.some((device) => Number(device?.device_id) % 5 === shardIndex)
+    );
+
+    const requests = [
+      apiUrl ? axios.get(apiUrl + "recording_status/") : Promise.reject(new Error("Missing Django API URL")),
+      ...shardIndexes
+        .map((shardIndex) => getStreamStatusUrl(shardIndex))
+        .filter(Boolean)
+        .map((statusUrl) => axios.get(statusUrl)),
+    ];
+
+    const [recordingResult, ...liveResults] = await Promise.allSettled(requests);
+
+    if (recordingResult.status === "fulfilled") {
+      const recordings = Array.isArray(recordingResult.value?.data)
+        ? recordingResult.value.data
+        : [];
+
+      recordings.forEach((item) => {
+        if (!item?.device_name) {
+          return;
+        }
+        const current = nextStatus[item.device_name] || { ...EMPTY_CAMERA_STATUS };
+        nextStatus[item.device_name] = {
+          ...current,
+          recording: Boolean(item.is_recording),
+        };
+      });
+    }
+
+    liveResults.forEach((result) => {
+      if (result.status !== "fulfilled") {
+        return;
+      }
+
+      const liveStatuses = Array.isArray(result.value?.data) ? result.value.data : [];
+      liveStatuses.forEach((item) => {
+        if (!item?.device_name) {
+          return;
+        }
+        const current = nextStatus[item.device_name] || { ...EMPTY_CAMERA_STATUS };
+        nextStatus[item.device_name] = {
+          ...current,
+          live: Boolean(item.is_live),
+        };
+      });
+    });
+
+    setCameraBackendStatus(nextStatus);
+    setHasLoadedCameraStatuses(true);
+  }, [apiUrl, wsUrl]);
 
   function getReloadContext(index) {
     const existingUrl = hlsArr.current[index]?.url;
@@ -1561,28 +1928,39 @@ export default function LLLive() {
         .catch((res) => {
           console.log(res);
         });
-      groupData.data.map((group) => {
-        if (group.all_cameras_group) {
-          group.all_cameras.map((device) => {
-            console.log(" ports are : " + device.device_id);
-            idmap.current[device.device_name] = device.device_id
-            // ports.current[device.device_name] = ":400" + (parseInt(device.device_id) % 5) + "/";
-            ports.current[device.device_name] = "stream" + (parseInt(device.device_id) % 5) + "/";
-            ptzCamerasList.current[device.device_name] = [
-              device.ip_address,
-              device.username,
-              device.password,
-            ];
-            cameraList.current.push(device.device_name);
-          });
-        }
+      const groupsData = Array.isArray(groupData?.data) ? groupData.data : [];
+      const uniqueDevices = extractUniqueDevices(groupsData);
+
+      cameraList.current = [];
+      ptzCamerasList.current = {};
+      ports.current = {};
+      idmap.current = {};
+      cameraDevicesRef.current = uniqueDevices;
+
+      uniqueDevices.forEach((device) => {
+        console.log(" ports are : " + device.device_id);
+        idmap.current[device.device_name] = device.device_id;
+        ports.current[device.device_name] = "stream" + (parseInt(device.device_id) % 5) + "/";
+        ptzCamerasList.current[device.device_name] = [
+          device.ip_address,
+          device.username,
+          device.password,
+        ];
+        cameraList.current.push(device.device_name);
       });
+
+      setCameraBackendStatus(
+        uniqueDevices.reduce((accumulator, device) => {
+          accumulator[device.device_name] = { ...EMPTY_CAMERA_STATUS };
+          return accumulator;
+        }, {})
+      );
       // console.log("List is" + cameraList)
       // const data = await axios.get('http://192.168.0.15:8000/Recordings')
 
       // console.log(data)
-      setGroups(groupData.data);
-      console.log(groupData.data);
+      setGroups(groupsData);
+      console.log(groupsData);
     } catch (e) {
       console.log(e);
     }
@@ -1610,9 +1988,11 @@ export default function LLLive() {
         // videoLoaded.current[videoCount]=true;
         // const hls = new Hls(config)
         const video = document.getElementById("hls-" + parseInt(i));
-        const center = document.getElementById("cen-" + parseInt(i));
-        center.innerText = getCameraNameFromStoredPath(sessionStorage.getItem("hls-" + i));
-        document.getElementById("id-" + parseInt(i)).innerText = sessionStorage.getItem("id-" + i)
+        setTileCameraMeta(
+          i,
+          getCameraNameFromStoredPath(sessionStorage.getItem("hls-" + i)),
+          sessionStorage.getItem("id-" + i)
+        );
         const url = getStreamUrlFromPath(sessionStorage.getItem("hls-" + i), i);
         console.log("url is " + url);
         createHLS(url, video, i, { resetAttempts: true });
@@ -1691,6 +2071,62 @@ export default function LLLive() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!groups.length || !cameraDevicesRef.current.length) {
+      return undefined;
+    }
+
+    refreshCameraStatuses(cameraDevicesRef.current);
+    const statusIntervalId = setInterval(() => {
+      refreshCameraStatuses(cameraDevicesRef.current);
+    }, STATUS_REFRESH_INTERVAL_MS);
+
+    return () => {
+      clearInterval(statusIntervalId);
+    };
+  }, [groups, refreshCameraStatuses]);
+
+  useEffect(() => {
+    if (initialLiveAutoPlayRef.current) {
+      return;
+    }
+
+    if (!groups.length || !cameraDevicesRef.current.length || !hasLoadedCameraStatuses) {
+      return;
+    }
+
+    if (hasStoredSessionCameras()) {
+      initialLiveAutoPlayRef.current = true;
+      return;
+    }
+
+    const allowedCameras = new Set(cameraAccessListRef.current || []);
+    const liveDevices = extractUniqueDevices(groups).filter((device) => {
+      const cameraName = device?.device_name;
+      if (!cameraName) {
+        return false;
+      }
+
+      const hasAccess =
+        allowedCameras.has(cameraName) || hasCameraPermission(cameraName);
+
+      return hasAccess && getCameraStatus(cameraName).live === true;
+    });
+
+    initialLiveAutoPlayRef.current = true;
+
+    if (!liveDevices.length) {
+      return;
+    }
+
+    playDevicesInGrid(liveDevices, {
+      startIndex: 0,
+      replaceRotateList: true,
+    }).catch((e) => {
+      console.log(e);
+    });
+  }, [groups, cameraBackendStatus, hasLoadedCameraStatuses, hasCameraPermission]);
+
   function alertAudio(x) {
     const message = new SpeechSynthesisUtterance();
     message.rate = 1
@@ -1746,8 +2182,8 @@ export default function LLLive() {
           }
         } else {
           const message = data.error || data.message || "PTZ command failed";
-          toast.error(message, { position: "top-right", autoClose: 3500 });
           console.error("PTZ command failed:", data);
+          console.warn(message);
         }
         return;
       }
@@ -2026,9 +2462,11 @@ export default function LLLive() {
     // videoLoaded.current[videoCount]=true;
     // var hls = new Hls(config)
     var video = document.getElementById("hls-" + parseInt(videoCount));
-    const center = document.getElementById("cen-" + parseInt(videoCount));
-    document.getElementById("id-" + parseInt(videoCount)).innerText = "(" + idmap.current[selectedCamera] + ")";
-    center.innerText = selectedCamera;
+    setTileCameraMeta(
+      videoCount,
+      selectedCamera,
+      "(" + idmap.current[selectedCamera] + ")"
+    );
     console.log(
       "text = " +
       document.getElementById("cen-" + parseInt(videoCount)).innerText
@@ -2156,11 +2594,8 @@ export default function LLLive() {
           videoElement.controls = false;
         }
 
-        if (center) {
-          center.innerText = "";
-        }
-        if (idElement) {
-          idElement.innerText = "";
+        if (center || idElement) {
+          clearTileCameraMeta(videoC);
         }
         if (videoRotateRef.current[videoC]) {
           videoRotateRef.current[
@@ -2290,8 +2725,11 @@ export default function LLLive() {
             console.log(e);
           }
           // hlsArr.current[vidc].hls.attachMedia(document.getElementById('hls-' + parseInt(vidc)))
-          document.getElementById("cen-" + parseInt(vidc)).innerText = cameraName;
-          document.getElementById("id-" + parseInt(vidc)).innerText = "(" + idmap.current[cameraName] + ")";
+          setTileCameraMeta(
+            vidc,
+            cameraName,
+            "(" + idmap.current[cameraName] + ")"
+          );
           setVideoCount((vidc + 1) % ((grid + 1) * (grid + 1)));
           return;
         }
@@ -2299,9 +2737,11 @@ export default function LLLive() {
         // videoLoaded.current[videoCount]=true;
         //   var hls = new Hls(config)
         var video = document.getElementById("hls-" + parseInt(vidc));
-        const center = document.getElementById("cen-" + parseInt(vidc));
-        document.getElementById("id-" + parseInt(vidc)).innerText = "(" + idmap.current[cameraName] + ")"
-        center.innerText = cameraName;
+        setTileCameraMeta(
+          vidc,
+          cameraName,
+          "(" + idmap.current[cameraName] + ")"
+        );
         console.log(
           "text = " + document.getElementById("cen-" + parseInt(vidc)).innerText
         );
@@ -2441,11 +2881,12 @@ export default function LLLive() {
           videoLoaded.current[vidcount2] = true;
           // var hls = new Hls(config)
           var video = document.getElementById("hls-" + parseInt(vidcount2));
-          const center = document.getElementById("cen-" + parseInt(vidcount2));
-          document.getElementById("id-" + parseInt(vidcount2)).innerText = "(" + idmap.current[cameraName1] + ")"
-          document.getElementById("cen-" + parseInt(vidcount1)).innerText = "";
-          document.getElementById("id-" + parseInt(vidcount1)).innerText = "";
-          center.innerText = cameraName1;
+          setTileCameraMeta(
+            vidcount2,
+            cameraName1,
+            "(" + idmap.current[cameraName1] + ")"
+          );
+          clearTileCameraMeta(vidcount1);
           // console.log("text = " + document.getElementById('cen-' + parseInt(vidc)).innerText)
           // console.log("video id = " + 'hls-' + parseInt(vidc))
           var url = getStreamUrlForCamera(cameraName1, vidcount2);
@@ -2566,9 +3007,11 @@ export default function LLLive() {
                 // const hls = new Hls(config)
                 console.log("count is=" + count);
                 const video = document.getElementById("hls-" + parseInt(count));
-                const center = document.getElementById("cen-" + parseInt(count));
-                document.getElementById("id-" + parseInt(count)).innerText = "(" + idmap.current[device.device_name] + ")"
-                center.innerText = device.device_name;
+                setTileCameraMeta(
+                  count,
+                  device.device_name,
+                  "(" + idmap.current[device.device_name] + ")"
+                );
                 console.log(
                   "text = " +
                   document.getElementById("cen-" + parseInt(count)).innerText
@@ -2729,10 +3172,11 @@ export default function LLLive() {
       videoLoaded.current[count] = true;
       createHLS(url, el, count);
 
-      const center = document.getElementById("cen-" + parseInt(count));
-      const idEl = document.getElementById("id-" + parseInt(count));
-      if (center) center.innerText = camName;
-      if (idEl) idEl.innerText = "(" + idmap.current[camName] + ")";
+      setTileCameraMeta(
+        count,
+        camName,
+        "(" + idmap.current[camName] + ")"
+      );
     }
 
     // Advance by the number of tiles we actually updated so the next tick shows a new batch.
@@ -2756,10 +3200,7 @@ export default function LLLive() {
       videoLoaded.current[i] = false;
       hlsArr.current[i] = {};
       resetStreamPosterState(i);
-      const center = document.getElementById("cen-" + parseInt(i));
-      const idEl = document.getElementById("id-" + parseInt(i));
-      if (center) center.innerText = "";
-      if (idEl) idEl.innerText = "";
+      clearTileCameraMeta(i);
       sessionStorage.removeItem("hls-" + parseInt(i));
       sessionStorage.removeItem("id-" + parseInt(i));
       sessionStorage.removeItem(i + "-angle");
@@ -2768,8 +3209,6 @@ export default function LLLive() {
   }
 
   async function playGroup(group) {
-    let maxElement = 0;
-    let count = videoCount;
     const arr = group.all_cameras || group.camera_groups || [];
     const accessibleDevices = arr.filter((device) => {
       const name = device?.device_name;
@@ -2780,105 +3219,7 @@ export default function LLLive() {
       toast.warn("No accessible cameras in this group. Request access to view.");
       return;
     }
-
-    let temprotateList = [];
-
-    for (let device of accessibleDevices) {
-      temprotateList.push(device.device_name);
-      console.log("start-" + count);
-      // console.log(device.device_name)
-      sessionStorage.setItem(
-        "hls-" + parseInt(count),
-        ports.current[device.device_name] + device.device_name
-      );
-      sessionStorage.setItem(
-        "id-" + parseInt(count),
-        "(" + idmap.current[device.device_name] + ")"
-      );
-      // cameraSet.add(event.target.innerText)
-      document.getElementById("hls-" + parseInt(count)).controls = false;
-      if (videoLoaded.current[count]) {
-        videoRotateRef.current[
-          count
-        ].style.transform = `rotate(${0}deg) scale(${1})`;
-        sessionStorage.setItem(count + "-angle", 0);
-        sessionStorage.setItem(count + "-scale", 1);
-        // if (waitOrPlay.current[count] == 'l' && (Date.now() - checkWaitOrPlay.current[count]) <= 5000) {
-        //     console.log("returning from interval right now ")
-        //     return
-        // }
-        console.log("entered-" + count);
-        // removeVideo(videoCount)
-        const url = getStreamUrlForCamera(device.device_name, count);
-        console.log("livestream is " + url);
-        try {
-          hlsArr.current[count].hls.detachMediaElement();
-          hlsArr.current[count].hls.destroy();
-        } catch (e) {
-          console.log(e);
-        }
-        // hlsArr.current[count].hls = new Hls(config)
-        // hlsArr.current[count].hls.loadSource(url)
-        await createHLS(
-          url,
-          document.getElementById("hls-" + parseInt(count)),
-          count
-        );
-        // hlsArr.current[count].hls.attachMedia(document.getElementById('hls-' + parseInt(count)))
-        // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
-
-        document.getElementById("cen-" + parseInt(count)).innerText =
-          device.device_name;
-        document.getElementById("id-" + parseInt(count)).innerText =
-          "(" + idmap.current[device.device_name] + ")";
-        // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
-        count = (count + 1) % 225;
-      } else {
-        videoLoaded.current[count] = true;
-        // videoLoaded.current[videoCount]=true;
-        // const hls = new Hls(config)
-        const video = document.getElementById("hls-" + parseInt(count));
-        const center = document.getElementById("cen-" + parseInt(count));
-        center.innerText = device.device_name;
-        document.getElementById("id-" + parseInt(count)).innerText = "(" + idmap.current[device.device_name] + ")";
-        // console.log("text = " + document.getElementById('cen-' + parseInt(count)).innerText)
-
-        // console.log("video id = " + 'hls-' + parseInt(count))
-        const url = getStreamUrlForCamera(device.device_name, count);
-        await createHLS(url, video, count);
-        console.log("else-" + count);
-        // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
-
-        maxElement = Math.max(maxElement, count);
-        count = (count + 1) % 252;
-
-        // if (count == (grid + 1) * (grid + 1) && grid!=5){
-
-        //   // setGrid(grid => grid + 1)
-        //   count = parseInt(count + 1)
-        // }
-        // else if (grid == 5) {
-        //   count = parseInt((count + 1) % ((grid + 1) * (grid + 1)))
-        // }
-        // else
-        //   count = parseInt(count + 1)
-
-        // count = ((count + 1) % ((grid + 1) * (grid + 1)))
-      }
-    }
-    for (let item of temprotateList) rotateList.current.push(item);
-    // if (maxElement > 99) setGrid(Math.max(grid, 14))
-
-    if (maxElement > 80) setGrid(Math.max(grid, 9));
-    else if (maxElement > 63) setGrid(Math.max(grid, 8));
-    else if (maxElement > 48) setGrid(Math.max(grid, 7));
-    else if (maxElement > 35) setGrid(Math.max(grid, 6));
-    else if (maxElement > 24) setGrid(Math.max(grid, 5));
-    else if (maxElement > 15) setGrid(Math.max(grid, 4));
-    else if (maxElement > 8) setGrid(Math.max(grid, 3));
-    else if (maxElement > 3) setGrid(Math.max(grid, 2));
-    else if (maxElement > 0) setGrid(Math.max(grid, 1));
-    setVideoCount(count);
+    await playDevicesInGrid(accessibleDevices);
   }
 
   let canvas = document.createElement("canvas");
@@ -3175,165 +3516,112 @@ export default function LLLive() {
 
   const [previousGrid, setPreviousGrid] = useState([]);
 
-  async function exitfull() {
-    let video = document.getElementById("hls-225");
+  async function closeCustomFullscreen() {
     const fullElement = document.getElementById("vid-div-full");
-    const gridValue = grid;
-
-    if (fullElement.classList.contains("fb-100-full")) {
-      // if (waitOrPlay.current[225] == 'l' && (Date.now() - checkWaitOrPlay.current[225]) <= 2500) {
-      //     return
-      // }
-      // setGrid(previousGrid)
-      video.style.transform = `rotate(${0}deg) scale(${1})`;
-      fullElement.classList.toggle("fb-100-full");
-
-      for (let i = 0; i < (gridValue + 1) * (gridValue + 1); i++) {
-        document
-          .getElementById("vid-div-" + parseInt(i))
-          .classList.toggle("hidden");
-      }
-      fullElement.classList.toggle("hidden");
-      // if (videoLoaded.current[id]) {
-      //     // removeVideo(videoCount)
-      //     // document.getElementById('cen-'+parseInt(id))
-      //     // document.getElementById('hls-' + parseInt(videoCount)).controls = false
-      //     var url = wsUrl + document.getElementById('cen-' + parseInt(id)).innerText
-      try {
-        hlsArr.current[225].hls.detachMediaElement();
-        hlsArr.current[225].hls.destroy();
-      } catch (e) {
-        console.log(e);
-      }
-      videoLoaded.current[225] = false;
-      if (ptzActive) {
-        // document.getElementById('image-close').click()
-        document.getElementById("ptz-close").click();
-        // setPtzActive(current=>!current)
-      }
-      //     // hlsArr.current[id].hls = new Hls(config)
-      //     // hlsArr.current[id].hls.loadSource(url)
-      //     await createHLS(url, document.getElementById('hls-225'), 225)
-      //     // hlsArr.current[id].hls.attachMedia(document.getElementById('hls-' + parseInt(id)))
-      //     // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
-      //     return
-      // }
+    const fullVideoElement = document.getElementById("hls-225");
+    if (!fullElement || !fullVideoElement || !removeGrid) {
+      return;
     }
+
+    fullVideoElement.style.transform = `rotate(${0}deg) scale(${1})`;
+
+    destroyPlayerInstance(225);
+    hlsArr.current[225] = {};
+    videoLoaded.current[225] = false;
+    clearTileCameraMeta(225);
+    resetStreamPosterState(225);
+    setRemoveGrid(false);
+
+    if (ptzActive) {
+      document.getElementById("ptz-close")?.click();
+    }
+  }
+
+  async function exitfull() {
+    await closeCustomFullscreen();
+  }
+
+  async function handleExitCustomFullscreen() {
+    resetZoom();
+    if (zoomEnabled.current) toggleZoom();
+    await closeCustomFullscreen();
+  }
+
+  function resolveTileElementFromFullscreenTrigger(source) {
+    const candidate = source?.currentTarget || source?.target || source;
+    if (!candidate) {
+      return null;
+    }
+
+    if (candidate.id === "vid-div-full" || /^vid-div-\d+$/.test(candidate.id || "")) {
+      return candidate;
+    }
+
+    if (typeof candidate.closest === "function") {
+      return candidate.closest('[id="vid-div-full"], [id^="vid-div-"]');
+    }
+
+    return null;
+  }
+
+  function getTileIndexFromElement(element) {
+    const match = element?.id?.match(/^vid-div-(\d+)$/);
+    return match ? parseInt(match[1], 10) : null;
   }
 
   async function fullscreen(e) {
     if (e.preventDefault) e.preventDefault();
-    // setRemoveGrid(true)
-    const element = document.getElementById(e.target.parentNode.id);
-    console.log(element);
+    const element = resolveTileElementFromFullscreenTrigger(e);
     const fullElement = document.getElementById("vid-div-full");
-    // console.log(element)
-    if (!element) {
-      console.log("returning");
+    const fullVideoElement = document.getElementById("hls-225");
+    if (!element || !fullElement || !fullVideoElement) {
       return;
     }
-    let video = document.getElementById("hls-225");
-    const id =
-      element.id.length == 9
-        ? parseInt(element.id[8])
-        : element.id.length == 10
-          ? element.id[8] + element.id[9]
-          : element.id[8] + element.id[9] + element.id[10];
-    let angle = sessionStorage.getItem(id + "-angle")
-      ? sessionStorage.getItem(id + "-angle")
-      : 0;
-    let scale = sessionStorage.getItem(id - "scale")
-      ? sessionStorage.getItem(id - "scale")
-      : 1;
 
-    // console.log("Fullscreen " + id + " " + Date.now() - checkWaitOrPlay.current[id])
-    // console.log("grid id is" + id)
-
-    const gridValue = layout ? 12 : (layout1 ? 21 : (layout2 ? 14 : (grid + 1) * (grid + 1)));
-    if (fullElement.classList.contains("fb-100-full")) {
-      // if (waitOrPlay.current[225] == 'l' && (Date.now() - checkWaitOrPlay.current[225]) <= 2500) {
-      //     return
-      // }
-      // setGrid(previousGrid)
-      video.style.transform = `rotate(${0}deg) scale(${1})`;
-      fullElement.classList.toggle("fb-100-full");
-
-      for (let i = 0; i < (gridValue); i++) {
-        document
-          .getElementById("vid-div-" + parseInt(i))
-          .classList.toggle("hidden");
-      }
-      fullElement.classList.toggle("hidden");
-      // if (videoLoaded.current[id]) {
-      //     // removeVideo(videoCount)
-      //     // document.getElementById('cen-'+parseInt(id))
-      //     // document.getElementById('hls-' + parseInt(videoCount)).controls = false
-      //     var url = wsUrl + document.getElementById('cen-' + parseInt(id)).innerText
-      try {
-        hlsArr.current[225].hls.detachMediaElement();
-        hlsArr.current[225].hls.destroy();
-      } catch (e) {
-        console.log(e);
-      }
-      videoLoaded.current[225] = false;
-      resetStreamPosterState(225);
-      console.log("exiting full screen");
-      if (ptzActive) {
-        console.log("exiting ptz active");
-        // document.getElementById('image-close').click()
-        document.getElementById("ptz-close").click();
-        // setPtzActive(current=>!current)
-      }
-      //     // hlsArr.current[id].hls = new Hls(config)
-      //     // hlsArr.current[id].hls.loadSource(url)
-      //     await createHLS(url, document.getElementById('hls-225'), 225)
-      //     // hlsArr.current[id].hls.attachMedia(document.getElementById('hls-' + parseInt(id)))
-      //     // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
-      //     return
-      // }
-    } else {
-      setPreviousGrid(grid);
-      fullElement.classList.toggle("fb-100-full");
-
-      for (let i = 0; i < gridValue; i++) {
-        console.log("i is = " + i);
-        document
-          .getElementById("vid-div-" + parseInt(i))
-          .classList.toggle("hidden");
-      }
-      fullElement.classList.toggle("hidden");
-      if (videoLoaded.current[id]) {
-        if (!ptzActive) {
-          // document.getElementById('image-close').click()
-          // document.getElementById('ptz-close').click()
-          document.getElementById("ptz-open").click();
-          // setPtzActive(current=>!current)
-        }
-        // removeVideo(videoCount)
-        // document.getElementById('cen-'+parseInt(id))
-        // document.getElementById('hls-' + parseInt(videoCount)).controls = false
-        let camName = document.getElementById("cen-" + parseInt(id)).innerText;
-        currentCam.current = camName;
-        var url = wsUrl + ports.current[camName] + camName + "*";
-        document.getElementById("cen-" + parseInt(225)).innerText = camName;
-        document.getElementById("id-" + parseInt(225)).innerText = "(" + idmap.current[camName] + ")";
-        // hlsArr.current[id].hls.detachMediaElement()
-        // hlsArr.current[id].hls.destroy()
-        // hlsArr.current[id].hls = new Hls(config)
-        // hlsArr.current[id].hls.loadSource(url)
-        videoLoaded.current[225] = true;
-        video.style.transform = `rotate(${angle}deg) scale(${scale})`;
-        await createHLS(
-          url,
-          document.getElementById("hls-" + parseInt(225)),
-          225
-        );
-        // hlsArr.current[id].hls.attachMedia(document.getElementById('hls-' + parseInt(id)))
-        // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
-        return;
-      }
-      // setGrid(0)
+    const isAlreadyFullscreen = element.id === "vid-div-full";
+    if (isAlreadyFullscreen || removeGrid) {
+      await closeCustomFullscreen();
+      return;
     }
+
+    const id = getTileIndexFromElement(element);
+    if (id === null) {
+      return;
+    }
+
+    const camName = (
+      document.getElementById("cen-" + parseInt(id))?.innerText ||
+      getTileCameraName(id)
+    ).trim();
+    const cameraId = (
+      document.getElementById("id-" + parseInt(id))?.innerText ||
+      ""
+    ).trim();
+    const streamPath = stripPrimarySuffix(sessionStorage.getItem("hls-" + parseInt(id)));
+    const url = getStreamUrlFromPath(streamPath, 225);
+    const angle = sessionStorage.getItem(id + "-angle") || 0;
+    const scale = sessionStorage.getItem(id + "-scale") || 1;
+
+    if (!camName || !streamPath || !url) {
+      setRemoveGrid(false);
+      return;
+    }
+
+    setPreviousGrid(grid);
+    setRemoveGrid(true);
+
+    if (ptzGloballyEnabled && !ptzActive) {
+      document.getElementById("ptz-open")?.click();
+    }
+
+    currentCam.current = camName;
+    setTileCameraMeta(225, camName, cameraId);
+    fullVideoElement.style.transform = `rotate(${angle}deg) scale(${scale})`;
+    destroyPlayerInstance(225);
+    hlsArr.current[225] = {};
+    videoLoaded.current[225] = true;
+    await createHLS(url, fullVideoElement, 225, { resetAttempts: true });
+    videoSource();
   }
 
   async function videoRotate(i) {
@@ -3393,12 +3681,14 @@ export default function LLLive() {
     console.log("coordinates are " + relativeX + " and " + relativeY)
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
-    if (camCfg && !blockPtzIfLocked(camName)) {
-      sendPtzWsCommand(
-        "CLICK_TO_MOVE",
-        { x: relativeX, y: relativeY },
-        { logLabel: false }
-      );
+    if (camCfg) {
+      withPtzAccess(camName, () => {
+        sendPtzWsCommand(
+          "CLICK_TO_MOVE",
+          { x: relativeX, y: relativeY },
+          { logLabel: false }
+        );
+      });
     }
     clickTimeout.current = setTimeout(() => {
       console.log("timeout ended");
@@ -3462,12 +3752,15 @@ export default function LLLive() {
     const relativeY = ((centerY - clickY) * 2) / rect.height;
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
-    if (camCfg && !blockPtzIfLocked(camName))
-      sendPtzWsCommand(
-        "SCROLL_ZOOM",
-        { x: relativeX, y: relativeY, deltaY },
-        { logLabel: false }
-      );
+    if (camCfg) {
+      withPtzAccess(camName, () => {
+        sendPtzWsCommand(
+          "SCROLL_ZOOM",
+          { x: relativeX, y: relativeY, deltaY },
+          { logLabel: false }
+        );
+      });
+    }
     scrollTimeout.current = setTimeout(() => {
       clearTimeout(scrollTimeout.current);
       scrollTimeout.current = null;
@@ -3554,16 +3847,27 @@ export default function LLLive() {
       />
       <div id="snackbar">Motion Detected</div>
       <div className="w-full text-left bg-gray-800 flex flex-wrap items-start">
-        <button
-          onClick={() => setIsActive((current) => !current)}
-          className="mt-1 mb-1.5 ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
-          type="button"
-          data-drawer-target="drawer-navigation"
-          data-drawer-show="drawer-navigation"
-          aria-controls="drawer-navigation"
-        >
-          Select Cameras <FontAwesomeIcon className="ml-1" icon={faCamera} />
-        </button>
+        {isToolbarFullscreenMode && (
+          <button
+            onClick={handleExitCustomFullscreen}
+            className="mt-1 mb-1.5 ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            type="button"
+          >
+            Go Back
+          </button>
+        )}
+        {!isToolbarFullscreenMode && (
+          <button
+            onClick={() => setIsActive((current) => !current)}
+            className="mt-1 mb-1.5 ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            type="button"
+            data-drawer-target="drawer-navigation"
+            data-drawer-show="drawer-navigation"
+            aria-controls="drawer-navigation"
+          >
+            Select Cameras <FontAwesomeIcon className="ml-1" icon={faCamera} />
+          </button>
+        )}
         {/* <button
           id="ptz-open"
           onClick={() =>
@@ -3583,13 +3887,15 @@ export default function LLLive() {
           PTZ <FontAwesomeIcon className="ml-1" icon={faArrows} />
         </button> */}
 
-        <button
-          className="hidden max-md:inline-flex text-white focus:ring-4 font-medium rounded-md text-xs px-3 py-1.5 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
-          onClick={() => setShowDropdown((prev) => !prev)}
-        >
-          Show All
-        </button>
-        {showDropdown && (<div className="absolute left-2 mt-1 bg-gray-700 rounded-md shadow-lg z-10">
+        {!isToolbarFullscreenMode && (
+          <button
+            className="hidden max-md:inline-flex text-white focus:ring-4 font-medium rounded-md text-xs px-3 py-1.5 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            onClick={() => setShowDropdown((prev) => !prev)}
+          >
+            Show All
+          </button>
+        )}
+        {!isToolbarFullscreenMode && showDropdown && (<div className="absolute left-2 mt-1 bg-gray-700 rounded-md shadow-lg z-10">
           <div className="z-10 font-normal divide-y rounded-lg shadow w-min bg-gray-700 divide-gray-600">
             <button
               id="dropdownNavbarLinkx"
@@ -4006,41 +4312,43 @@ export default function LLLive() {
               Alarms <FontAwesomeIcon className="ml-1" icon={faBell} />
             </button>
           </div></div>)}
-        <div div className="hidden md:inline-flex ">
+        {!isToolbarFullscreenMode && <div className="relative hidden md:inline-flex">
           <button
-            id="dropdownNavbarLinkx"
-            disabled={removeGrid}
-            data-dropdown-toggle="dropdownNavbargrid"
-            className={`mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 ${removeGrid ? 'bg-gray-500 cursor-not-allowed' : 'bg-gray-600 hover:bg-blue-700'} focus:outline-none focus:ring-blue-800`}
+            id="desktop-grid-button"
+            onClick={() => setDesktopGridOpen((prev) => !prev)}
+            aria-expanded={desktopGridOpen}
+            aria-controls="desktop-grid-menu"
+            className="mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            type="button"
           >
             Grid
             <FontAwesomeIcon className="ml-2" icon={faTh} />
+          </button>
+          {desktopGridOpen && (
             <div
-              id="dropdownNavbargrid"
-              className="z-[99] hidden font-normal divide-y rounded-lg shadow w-40 bg-gray-700 divide-gray-600" // Increased width
+              id="desktop-grid-menu"
+              className="absolute left-2 top-full z-[99] font-normal divide-y rounded-lg shadow w-40 bg-gray-700 divide-gray-600"
             >
               <ul
                 className="text-xs text-gray-700 text-black p-1"
-                aria-labelledby="dropdownNavbarLinkx"
+                aria-labelledby="desktop-grid-button"
               >
-                {/* Layout Options */}
                 <li className="relative group">
                   <button className={`w-full text-left px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${layout || layout1 || layout2 ? "bg-blue-600" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}>
                     Views
                   </button>
                   <ul className="absolute top-0 left-full w-24 ml-1 bg-gray-700 text-white rounded-md shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-opacity duration-300 p-1 z-30">
-                    <li><button onClick={() => { setGrid(null); setLayout(true); setLayout1(false); setLayout2(false); }} className={`w-full flex justify-center items-center text-center my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${layout ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}><VscLayoutPanelLeft className="rotate-90 text-sm" /></button></li>
-                    <li><button onClick={() => { setGrid(null); setLayout(false); setLayout1(true); setLayout2(false); }} className={`w-full flex justify-center items-center text-center my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${layout1 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}><TfiLayoutAccordionSeparated className="text-sm" /></button></li>
-                    <li><button onClick={() => { setGrid(null); setLayout(false); setLayout1(false); setLayout2(true); }} className={`w-full flex justify-center items-center text-center my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${layout2 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}><RiLayout4Fill className="rotate-90 text-sm" /></button></li>
+                    <li><button onClick={() => { setGrid(null); setLayout(true); setLayout1(false); setLayout2(false); setDesktopGridOpen(false); }} className={`w-full flex justify-center items-center text-center my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${layout ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}><VscLayoutPanelLeft className="rotate-90 text-sm" /></button></li>
+                    <li><button onClick={() => { setGrid(null); setLayout(false); setLayout1(true); setLayout2(false); setDesktopGridOpen(false); }} className={`w-full flex justify-center items-center text-center my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${layout1 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}><TfiLayoutAccordionSeparated className="text-sm" /></button></li>
+                    <li><button onClick={() => { setGrid(null); setLayout(false); setLayout1(false); setLayout2(true); setDesktopGridOpen(false); }} className={`w-full flex justify-center items-center text-center my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${layout2 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}><RiLayout4Fill className="rotate-90 text-sm" /></button></li>
                   </ul>
                 </li>
-                {/* Grid Size Options */}
                 {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 14].map(gVal => {
                   const label = gVal === 14 ? '15x15' : `${gVal + 1}x${gVal + 1}`;
                   return (
                     <li key={`grid-${gVal}`}>
                       <button
-                        onClick={() => { setGrid(gVal); sessionStorage.setItem("grid", gVal); setLayout(false); setLayout1(false); setLayout2(false); }}
+                        onClick={() => { setGrid(gVal); sessionStorage.setItem("grid", gVal); setLayout(false); setLayout1(false); setLayout2(false); setDesktopGridOpen(false); }}
                         className={`w-full text-left my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${grid === gVal && !layout && !layout1 && !layout2 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
                       >
                         {label}
@@ -4050,7 +4358,7 @@ export default function LLLive() {
                 })}
               </ul>
             </div>
-          </button>
+          )}
           <button
             id="dropdownNavbarLinkR"
             data-dropdown-toggle="dropdownNavbarrotate"
@@ -4173,26 +4481,30 @@ export default function LLLive() {
               </label>
             )}
           </button> */}
-        </div>
-        <div className="hidden md:inline-flex ml-auto mt-2 mr-2 items-center">
-          <button
-            onClick={goToPreviousPage}
-            disabled={currentPage === 0}
-            title={`Previous page (${currentPage + 1}/${totalGridPages})`}
-            className={`mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 focus:outline-none focus:ring-blue-800 ${currentPage === 0 ? "bg-gray-700 opacity-50 cursor-not-allowed" : "bg-gray-600 hover:bg-blue-700"}`}
-            type="button"
-          >
-            <FontAwesomeIcon icon={faArrowLeft} />
-          </button>
-          <button
-            onClick={goToNextPage}
-            disabled={currentPage >= totalGridPages - 1}
-            title={`Next page (${currentPage + 1}/${totalGridPages})`}
-            className={`mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 focus:outline-none focus:ring-blue-800 ${currentPage >= totalGridPages - 1 ? "bg-gray-700 opacity-50 cursor-not-allowed" : "bg-gray-600 hover:bg-blue-700"}`}
-            type="button"
-          >
-            <FontAwesomeIcon icon={faArrowRight} />
-          </button>
+        </div>}
+        <div className={`${isToolbarFullscreenMode ? "inline-flex" : "hidden md:inline-flex"} ml-auto mt-2 mr-2 items-center`}>
+          {!isToolbarFullscreenMode && (
+            <>
+              <button
+                onClick={goToPreviousPage}
+                disabled={currentPage === 0}
+                title={`Previous page (${currentPage + 1}/${totalGridPages})`}
+                className={`mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 focus:outline-none focus:ring-blue-800 ${currentPage === 0 ? "bg-gray-700 opacity-50 cursor-not-allowed" : "bg-gray-600 hover:bg-blue-700"}`}
+                type="button"
+              >
+                <FontAwesomeIcon icon={faArrowLeft} />
+              </button>
+              <button
+                onClick={goToNextPage}
+                disabled={currentPage >= totalGridPages - 1}
+                title={`Next page (${currentPage + 1}/${totalGridPages})`}
+                className={`mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 focus:outline-none focus:ring-blue-800 ${currentPage >= totalGridPages - 1 ? "bg-gray-700 opacity-50 cursor-not-allowed" : "bg-gray-600 hover:bg-blue-700"}`}
+                type="button"
+              >
+                <FontAwesomeIcon icon={faArrowRight} />
+              </button>
+            </>
+          )}
           <button
             onClick={() => toggleBrowserFullscreen("lllivestream-page")}
             title={
@@ -4216,23 +4528,25 @@ export default function LLLive() {
               }
             />
           </button>
-          <button
-            id="ptz-open"
-            onClick={() =>
-              setPtzActive((current) => {
-                if (current) return current;
-                else return !current;
-              })}
-            className="mb-1.5 ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
-            type="button"
-            data-drawer-target="drawer-right"
-            data-drawer-hide="drawer-right"
-            data-drawer-show="drawer-right"
-            data-drawer-placement="right"
-            aria-controls="drawer-right"
-          >
-            PTZ <FontAwesomeIcon className="ml-1" icon={faArrows} />
-          </button>
+          {ptzGloballyEnabled && (
+            <button
+              id="ptz-open"
+              onClick={() =>
+                setPtzActive((current) => {
+                  if (current) return current;
+                  else return !current;
+                })}
+              className="mb-1.5 ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+              type="button"
+              data-drawer-target="drawer-right"
+              data-drawer-hide="drawer-right"
+              data-drawer-show="drawer-right"
+              data-drawer-placement="right"
+              aria-controls="drawer-right"
+            >
+              PTZ <FontAwesomeIcon className="ml-1" icon={faArrows} />
+            </button>
+          )}
           <button
             onClick={() => {
               localStorage.setItem(
@@ -4272,7 +4586,7 @@ export default function LLLive() {
       {/* Left Sidebar (Camera/Group Selection Drawer) */}
       <div
         id="drawer-navigation"
-        className={`liveSideBar fixed left-0 z-40 w-64 h-screen p-4 overflow-y-auto transition-transform ${isActive ? 'translate-x-0' : '-translate-x-full'} bg-gray-800`} // Control visibility with isActive state and translate
+        className={`liveSideBar fixed left-0 z-40 w-64 h-screen p-4 overflow-hidden transition-transform ${isActive ? 'translate-x-0' : '-translate-x-full'} bg-gray-800`} // Control visibility with isActive state and translate
         tabIndex="-1"
         aria-labelledby="drawer-navigation-label"
       >
@@ -4297,7 +4611,8 @@ export default function LLLive() {
           </button>
         </div>
 
-        <div className="py-4 overflow-y-auto">
+        <div className="flex flex-col" style={{ height: "calc(100% - 48px)" }}>
+          <div className="py-4 overflow-y-auto flex-1">
           <ul className="space-y-2 font-medium">
             {groups.map((group, index) => (
               <li key={group.group_name || group.all_cameras_group || index}>
@@ -4333,6 +4648,7 @@ export default function LLLive() {
                       logActivity("Played Group ", group.group_name || group.all_cameras_group || "Unnamed Group");
                     }}
                     className="flex-grow" // Allow group name to take space
+                    title={group.group_name || group.all_cameras_group}
                   >
                     {group.group_name || group.all_cameras_group}
                   </span>
@@ -4372,8 +4688,9 @@ export default function LLLive() {
                             }}
                             title={hasAccess ? `Add ${device.device_name} to grid` : `Request access to ${device.device_name}`}
                           >
-                            <FaVideo className={`mr-2 ${hasAccess ? 'text-green-400' : 'text-gray-500'}`} />
-                            <span className="w-full">{device.device_name}</span>
+                            <FaVideo className={`mr-2 shrink-0 ${hasAccess ? 'text-green-400' : 'text-gray-500'}`} />
+                            <span className="min-w-0 flex-1 truncate" title={device.device_name}>{device.device_name}</span>
+                            {renderCameraStatusDots(device.device_name, "ml-2 shrink-0")}
                             {!hasAccess && <span className="text-xs text-yellow-500 ml-1">🔒</span>}
                           </li>
                         );
@@ -4385,6 +4702,27 @@ export default function LLLive() {
               </li>
             ))}
           </ul>
+          </div>
+          <div className="mt-4 rounded-lg border border-gray-700 bg-gray-900/70 px-3 py-3 text-xs text-gray-200">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-gray-400">Total Cameras</span>
+              <span className="font-semibold text-white">{cameraStatusSummary.total}</span>
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <span className="flex items-center gap-2 text-gray-400">
+                <span className="camera-status-dot camera-status-dot-live" aria-hidden="true" />
+                Currently Live
+              </span>
+              <span className="font-semibold text-white">{cameraStatusSummary.live}</span>
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <span className="flex items-center gap-2 text-gray-400">
+                <span className="camera-status-dot camera-status-dot-recording" aria-hidden="true" />
+                Currently Recorded
+              </span>
+              <span className="font-semibold text-white">{cameraStatusSummary.recording}</span>
+            </div>
+          </div>
         </div>
       </div>
       <div
@@ -4865,71 +5203,95 @@ export default function LLLive() {
                                     ? " fb-11"
                                     : grid == 9
                                       ? " fb-10"
-                                      : grid == 14
+                                    : grid == 14
                                         ? " fb-5"
                                         : " hidden";
+                const tileCameraName = getTileCameraName(i);
+                const tileHasCamera = Boolean(tileCameraName);
+                const tileLayoutClass =
+                  layout && isVisibleOnPage
+                    ? `item-${pageIndex + 1} vid-div vms-live-tile`
+                    : layout1 && isVisibleOnPage
+                      ? `_2item-${pageIndex + 1} vid-div vms-live-tile`
+                      : layout2 && isVisibleOnPage
+                        ? `_3item-${pageIndex + 1} vid-div vms-live-tile`
+                        : "vid-div vms-live-tile" + (isVisibleOnPage ? standardGridClass : " hidden");
                 // if (layout && i > 20) break;
                 list.push(
                   <div
                     id={"vid-div-" + i}
                     onDoubleClick={(e) => {
-                      setRemoveGrid(true)
                       fullscreen(e);
-                      videoSource();
                     }}
-                    className={
-                      layout && isVisibleOnPage
-                        ? `item-${pageIndex + 1} vid-div`
-                        : layout1 && isVisibleOnPage
-                          ? `_2item-${pageIndex + 1} vid-div`
-                          : layout2 && isVisibleOnPage
-                            ? `_3item-${pageIndex + 1} vid-div`
-                            : "vid-div" + (isVisibleOnPage ? standardGridClass : " hidden") + (selectedIndex === i ? " selected" : "")
-                    }
+                    className={`${tileLayoutClass}${tileHasCamera ? " tile-has-camera" : ""}${removeGrid ? " hidden" : ""}${selectedIndex === i ? " selected" : ""}`}
                   >
-                    <div
-                      className={
-                        "remover flex justify-between h-min w-full text-xs text-white z-90 bg-gray-900"
-                      }
-                    >
-                      <div>
+                    <div className="live-tile-header">
+                      <span className="live-tile-title-group">
+                        <div
+                          onClick={(e) => {
+                            currentCam.current = e.target.innerText;
+                            videoSource();
+                          }}
+                          className="live-tile-camera-name"
+                          id={"cen-" + i}
+                          title={tileCameraName}
+                        ></div>
+                        <div
+                          className="live-tile-camera-id"
+                          id={"id-" + i}
+                          title={tileCameraName}
+                        ></div>
+                      </span>
+                      <button
+                        onClick={() => removeVideo(i)}
+                        title="Remove camera"
+                        aria-label="Remove camera"
+                        className="live-tile-icon-btn"
+                      >
+                        <FontAwesomeIcon
+                          className="cursor-pointer hover:text-red-400"
+                          icon={faRectangleXmark}
+                        />
+                      </button>
+                    </div>
+                    <div className="live-tile-footer remover">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {renderCameraStatusDots(tileCameraName)}
+                      </div>
+                      <div className="live-tile-toolbar">
                         <button
-                          className="cursor-pointer ml-1 mt-1 text-xs hover:text-blue-400"
+                          className="live-tile-icon-btn"
                           onClick={() => snapshot(i)}
                           title="Snapshot"
                           aria-label="Snapshot"
                         >
-                          <FontAwesomeIcon className="mr-2" icon={faCamera} />
+                          <FontAwesomeIcon icon={faCamera} />
                         </button>
                         <button
                           onClick={() => reloadVideo(i)}
                           title="Reload stream"
                           aria-label="Reload stream"
+                          className="live-tile-icon-btn"
                         >
-                          <FontAwesomeIcon
-                            className="cursor-pointer mr-2 hover:text-blue-400"
-                            icon={faRefresh}
-                          />
+                          <FontAwesomeIcon icon={faRefresh} />
                         </button>
                         {startStopRecording[i] ? (
                           <button
                             onClick={() => startRecording(i)}
                             title="Start recording"
                             aria-label="Start recording"
+                            className="live-tile-icon-btn"
                           >
-                            <FontAwesomeIcon
-                              className="cursor-pointer mr-2 hover:text-blue-400"
-                              icon={faRecordVinyl}
-                            />
+                            <FontAwesomeIcon icon={faRecordVinyl} />
                           </button>
                         ) : (
                           <button
                             onClick={() => stopRecording(i)}
                             title="Stop recording"
                             aria-label="Stop recording"
+                            className="live-tile-icon-btn text-red-400"
                           >
                             <FontAwesomeIcon
-                              className="cursor-pointer mr-2 text-red-500"
                               icon={faRecordVinyl}
                               beatFade
                             />
@@ -4939,21 +5301,17 @@ export default function LLLive() {
                           onClick={() => handleInstant(i)}
                           title="Instant replay"
                           aria-label="Instant replay"
+                          className="live-tile-icon-btn"
                         >
-                          <FontAwesomeIcon
-                            className="cursor-pointer mr-2 hover:text-blue-400"
-                            icon={faBolt}
-                          />
+                          <FontAwesomeIcon icon={faBolt} />
                         </button>
                         <button
                           onClick={() => videoRotate(i)}
                           title="Rotate video"
                           aria-label="Rotate video"
+                          className="live-tile-icon-btn"
                         >
-                          <FontAwesomeIcon
-                            className="cursor-pointer mr-2 hover:text-blue-400"
-                            icon={faRotateRight}
-                          />
+                          <FontAwesomeIcon icon={faRotateRight} />
                         </button>
                         <button
                           onClick={() => toggleBrowserFullscreen("vid-div-" + i)}
@@ -4967,9 +5325,9 @@ export default function LLLive() {
                               ? "Exit browser fullscreen"
                               : "Browser fullscreen"
                           }
+                          className="live-tile-icon-btn"
                         >
                           <FontAwesomeIcon
-                            className="cursor-pointer mr-2 hover:text-blue-400"
                             icon={
                               browserFullscreenElementId === "vid-div-" + i
                                 ? faCompress
@@ -4978,31 +5336,6 @@ export default function LLLive() {
                           />
                         </button>
                       </div>
-                      <span className="flex">
-
-                        <div
-                          onClick={(e) => {
-                            currentCam.current = e.target.innerText;
-                            videoSource();
-                          }}
-                          className="cursor-pointer ml-1 mt-1 text-xs"
-                          id={"cen-" + i}
-                        ></div>
-                        <div
-                          className="cursor-pointer ml-1 mt-1 text-xs"
-                          id={"id-" + i}
-                        ></div>
-                      </span>
-                      <button
-                        onClick={() => removeVideo(i)}
-                        title="Remove camera"
-                        aria-label="Remove camera"
-                      >
-                        <FontAwesomeIcon
-                          className="cursor-pointer mr-2 hover:text-red-500"
-                          icon={faRectangleXmark}
-                        />
-                      </button>
                     </div>
                     <video playsInline
                       onEnded={(e) => {
@@ -5047,54 +5380,80 @@ export default function LLLive() {
               onDoubleClick={(e) => {
                 resetZoom();
                 if (zoomEnabled.current) toggleZoom();
-                setRemoveGrid(false);
                 fullscreen(e);
               }}
               onMouseDown={(e) => startDragging(e)}
               onMouseMove={(e) => drag(e)}
               onMouseUp={(e) => stopDragging(e)}
-              className="vid-div hidden"
+              className={`vid-div vms-live-tile${removeGrid ? " fb-100-full" : " hidden"}${getTileCameraName(225) ? " tile-has-camera" : ""}`}
               ref={container}
               style={{ position: "relative" }}
             >
               <div ref={selectionBox} id='selection-box' className="z-[81]"></div>
-              <div
-                className={
-                  "remover flex justify-between h-min w-full text-xs text-white bg-gray-900"
-                }
-              >
-                <div>
+              <div className="live-tile-header">
+                <span className="live-tile-title-group">
+                  <div
+                    onClick={(e) => {
+                      currentCam.current = e.target.innerText;
+                      videoSource();
+                    }}
+                    className="live-tile-camera-name"
+                    id={"cen-225"}
+                    title={getTileCameraName(225)}
+                  ></div>
+                  <div
+                    className="live-tile-camera-id"
+                    id={"id-225"}
+                    title={getTileCameraName(225)}
+                  ></div>
+                </span>
+                <button
+                  onClick={handleExitCustomFullscreen}
+                  title="Exit fullscreen"
+                  aria-label="Exit fullscreen"
+                  className="live-tile-icon-btn"
+                >
+                  <FontAwesomeIcon icon={faRectangleXmark} />
+                </button>
+              </div>
+              <div className="live-tile-footer remover">
+                <div className="flex items-center gap-2 min-w-0">
+                  {renderCameraStatusDots(getTileCameraName(225))}
+                </div>
+                <div className="live-tile-toolbar">
                   <button
-                    className="ml-1 mt-1 text-xs"
+                    className="live-tile-icon-btn"
                     onClick={() => snapshot(225)}
                     title="Snapshot"
                     aria-label="Snapshot"
                   >
-                    <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faCamera} />
+                    <FontAwesomeIcon icon={faCamera} />
                   </button>
                   <button
                     onClick={() => reloadVideo(225)}
                     title="Reload stream"
                     aria-label="Reload stream"
+                    className="live-tile-icon-btn"
                   >
-                    <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faRefresh} />
+                    <FontAwesomeIcon icon={faRefresh} />
                   </button>
                   {startStopRecording[225] ? (
                     <button
                       onClick={() => startRecording(225)}
                       title="Start recording"
                       aria-label="Start recording"
+                      className="live-tile-icon-btn"
                     >
-                      <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faRecordVinyl} />
+                      <FontAwesomeIcon icon={faRecordVinyl} />
                     </button>
                   ) : (
                     <button
                       onClick={() => stopRecording(225)}
                       title="Stop recording"
                       aria-label="Stop recording"
+                      className="live-tile-icon-btn text-red-400"
                     >
                       <FontAwesomeIcon
-                        className="mr-2 text-red-500"
                         icon={faRecordVinyl}
                       />
                     </button>
@@ -5103,32 +5462,32 @@ export default function LLLive() {
                     onClick={() => handleInstant(225)}
                     title="Instant replay"
                     aria-label="Instant replay"
+                    className="live-tile-icon-btn"
                   >
                     <FontAwesomeIcon
-                      className="cursor-pointer mr-2 hover:text-blue-400"
                       icon={faBolt}
                     />
                   </button>
-                  {
-                    zoomState ?
-                      <button
-                        className="mr-2 cursor-pointer text-red-400"
-                        onClick={() => resetZoom()}
-                        title="Reset zoom"
-                        aria-label="Reset zoom"
-                      >
-                        <FontAwesomeIcon className="mr-2 cursor-pointer text-blue-400" icon={faSearchMinus} />
-                      </button> :
-                      <button
-                        id="toggle-zoom"
-                        className="mr-2 cursor-pointer hover:text-blue-400"
-                        onClick={() => toggleZoom()}
-                        title="Enable zoom"
-                        aria-label="Enable zoom"
-                      >
-                        <FontAwesomeIcon className="mr-2 cursor-pointer hover:text-blue-400" icon={faSearchPlus} />
-                      </button>
-                  }
+                  {zoomState ? (
+                    <button
+                      className="live-tile-icon-btn text-red-400"
+                      onClick={() => resetZoom()}
+                      title="Reset zoom"
+                      aria-label="Reset zoom"
+                    >
+                      <FontAwesomeIcon icon={faSearchMinus} />
+                    </button>
+                  ) : (
+                    <button
+                      id="toggle-zoom"
+                      className="live-tile-icon-btn"
+                      onClick={() => toggleZoom()}
+                      title="Enable zoom"
+                      aria-label="Enable zoom"
+                    >
+                      <FontAwesomeIcon icon={faSearchPlus} />
+                    </button>
+                  )}
                   <button
                     onClick={() => toggleBrowserFullscreen("vid-div-full")}
                     title={
@@ -5141,9 +5500,9 @@ export default function LLLive() {
                         ? "Exit browser fullscreen"
                         : "Browser fullscreen"
                     }
+                    className="live-tile-icon-btn"
                   >
                     <FontAwesomeIcon
-                      className="cursor-pointer mr-2 hover:text-blue-400"
                       icon={
                         browserFullscreenElementId === "vid-div-full"
                           ? faCompress
@@ -5152,35 +5511,6 @@ export default function LLLive() {
                     />
                   </button>
                 </div>
-
-                <span className="flex">
-
-                  <div
-                    onClick={(e) => {
-                      currentCam.current = e.target.innerText;
-                      videoSource();
-                    }}
-                    className="ml-1 mt-1 text-xs"
-                    id={"cen-225"}
-                  ></div>
-                  <div
-                    className="ml-1 mt-1 text-xs"
-                    id={"id-225"}
-                  ></div>
-                </span>
-                <button
-                  onClick={(e) => {
-                    resetZoom();
-                    if (zoomEnabled.current) toggleZoom();
-                    setRemoveGrid(false)
-                    exitfull()
-                  }
-                  }
-                  title="Exit fullscreen"
-                  aria-label="Exit fullscreen"
-                >
-                  <FontAwesomeIcon className="mr-2" icon={faRectangleXmark} />
-                </button>
               </div>
               <video playsInline
                 onWheel={(e) => {

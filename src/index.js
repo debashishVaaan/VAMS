@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
 import "./index.css";
+import "./App.css";
 import reportWebVitals from "./reportWebVitals";
 import { Routes, Route, BrowserRouter } from "react-router-dom";
 import ProtectedRoute from "./Components/ProtectedRoute";
@@ -11,6 +12,7 @@ import { PermissionProvider } from "./PermissionContext";
 import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { setupAxiosAuth } from "./auth";
+import LoadingScreen from "./Components/LoadingScreen";
 
 const App = lazy(() => import("./App"));
 const AddCamera = lazy(() => import("./VMS/AddCamera"));
@@ -43,7 +45,12 @@ const Messidata = lazy(() => import("./messidata"));
 const RoadCondition = lazy(() => import("./RCM/RoadCondition"));
 const India2 = lazy(() => import("./VidsMap/India2"));
 
-const PageLoader = () => <div style={{ padding: "16px" }}>Loading...</div>;
+const PageLoader = () => (
+  <LoadingScreen
+    title="Loading"
+    message="Securing the session and preparing the dashboard experience."
+  />
+);
 
 const root = ReactDOM.createRoot(document.getElementById("root"));
 

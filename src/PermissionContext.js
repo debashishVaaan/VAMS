@@ -1,7 +1,7 @@
 // ...existing code...
 import { createContext, useContext, useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { toast } from "react-toastify";
-import { normalizePageAccess } from "./pageAccess";
+import { isPtzAccessEnabled, normalizePageAccess } from "./pageAccess";
 const PermissionContext = createContext();
 
 export const PermissionProvider = ({ children }) => {
@@ -113,6 +113,11 @@ export const PermissionProvider = ({ children }) => {
         const camName = cameraName.toString().trim();
 
         const role = normalizeRole(localStorage.getItem("role"));
+        const pageAccessList = getPageAccess();
+
+        if (activityType === "ptz" && role !== "admin" && !isPtzAccessEnabled(pageAccessList)) {
+            return false;
+        }
 
         // Check permanent camera access list first
         const cameraAccessList = getCameraAccess();
@@ -128,7 +133,7 @@ export const PermissionProvider = ({ children }) => {
                 t.activityName === activityType &&
                 t.expiresAt > Date.now()
         );
-    }, [getCameraAccess, readTempPermissions]);
+    }, [getCameraAccess, getPageAccess, normalizeRole, readTempPermissions]);
 
     // write helper that deduplicates by id and triggers a refresh
     const writeTempPermissions = useCallback((arr) => {

@@ -11,8 +11,14 @@ export const PAGE_ACCESS_OPTIONS = [
 ];
 
 export const ALL_PAGE_ACCESS_KEYS = PAGE_ACCESS_OPTIONS.map(({ key }) => key);
+export const PTZ_ACCESS_KEY = "ptz";
+export const PTZ_DENY_KEY = "no_ptz";
+const HIDDEN_PAGE_ACCESS_KEYS = [PTZ_ACCESS_KEY, PTZ_DENY_KEY];
 
-const VALID_PAGE_ACCESS_KEYS = new Set(ALL_PAGE_ACCESS_KEYS);
+const VALID_PAGE_ACCESS_KEYS = new Set([
+  ...ALL_PAGE_ACCESS_KEYS,
+  ...HIDDEN_PAGE_ACCESS_KEYS,
+]);
 
 export function normalizePageAccess(pageAccess) {
   const rawValues = Array.isArray(pageAccess)
@@ -32,4 +38,30 @@ export function normalizePageAccess(pageAccess) {
 
 export function serializePageAccess(pageAccess) {
   return normalizePageAccess(pageAccess).join(",");
+}
+
+export function getVisiblePageAccess(pageAccess) {
+  return normalizePageAccess(pageAccess).filter(
+    (value) => !HIDDEN_PAGE_ACCESS_KEYS.includes(value)
+  );
+}
+
+export function isPtzAccessEnabled(pageAccess) {
+  const normalized = normalizePageAccess(pageAccess);
+
+  if (normalized.includes(PTZ_DENY_KEY)) {
+    return false;
+  }
+
+  if (normalized.includes(PTZ_ACCESS_KEY)) {
+    return true;
+  }
+
+  // Legacy users without an explicit PTZ marker keep existing live-stream behavior.
+  return normalized.includes("live_stream");
+}
+
+export function applyPtzAccessFlag(pageAccess, enabled) {
+  const base = getVisiblePageAccess(pageAccess);
+  return [...base, enabled ? PTZ_ACCESS_KEY : PTZ_DENY_KEY];
 }

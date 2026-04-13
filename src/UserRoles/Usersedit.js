@@ -7,7 +7,13 @@ import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { logActivity } from "../logActivity";
 import Messidata from "../messidata";
-import { PAGE_ACCESS_OPTIONS, normalizePageAccess, serializePageAccess } from "../pageAccess";
+import {
+  PAGE_ACCESS_OPTIONS,
+  applyPtzAccessFlag,
+  getVisiblePageAccess,
+  isPtzAccessEnabled,
+  serializePageAccess,
+} from "../pageAccess";
 import "../UserRoles/Usersedit.css";
 
 function Usersedit() {
@@ -30,7 +36,10 @@ function Usersedit() {
     initialData.camera_access ? initialData.camera_access.split(",").map((cam) => cam.trim()).filter(Boolean) : []
   );
   const [selectedPages, setSelectedPages] = useState(
-    normalizePageAccess(initialData.page_access)
+    getVisiblePageAccess(initialData.page_access)
+  );
+  const [ptzEnabled, setPtzEnabled] = useState(
+    isPtzAccessEnabled(initialData.page_access)
   );
   const [activeTab, setActiveTab] = useState("editUser");
   const [activeSection, setActiveSection] = useState("userInfo");
@@ -122,7 +131,7 @@ function Usersedit() {
       fullname: name,
       role_name: rolename,
       camera_access: rolename === "admin" ? testData.camera_access : selectedCameras.join(","),
-      page_access: serializePageAccess(selectedPages),
+      page_access: serializePageAccess(applyPtzAccessFlag(selectedPages, ptzEnabled)),
     };
 
     if (password.trim()) {
@@ -390,6 +399,20 @@ function Usersedit() {
                     </div>
                   </div>
                   <p className="text-sm text-gray-500 mt-2">Selected: {selectedCameras.length}</p>
+                  <label className="mt-4 flex items-start gap-3 rounded-lg border border-gray-200 p-3">
+                    <input
+                      type="checkbox"
+                      checked={ptzEnabled}
+                      onChange={(e) => setPtzEnabled(e.target.checked)}
+                      className="mt-1 h-4 w-4"
+                    />
+                    <span>
+                      <span className="block text-sm font-medium text-gray-700">PTZ access</span>
+                      <span className="block text-xs text-gray-500">
+                        Allows PTZ/Image sidebar actions and fullscreen click-to-move.
+                      </span>
+                    </span>
+                  </label>
                 </div>
               )}
 

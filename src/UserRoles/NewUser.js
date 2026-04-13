@@ -6,7 +6,11 @@ import { HiUserAdd } from "react-icons/hi";
 import { BiSolidHide, BiShow } from "react-icons/bi";
 import { CheckCircle } from "lucide-react";
 import { logActivity } from "../logActivity";
-import { PAGE_ACCESS_OPTIONS, serializePageAccess } from "../pageAccess";
+import {
+  PAGE_ACCESS_OPTIONS,
+  applyPtzAccessFlag,
+  serializePageAccess,
+} from "../pageAccess";
 import "./NewUser.css";
 
 function NewUser() {
@@ -27,6 +31,7 @@ function NewUser() {
   const [cameras, setCameras] = useState([]);
   const [selectedCameras, setSelectedCameras] = useState([]);
   const [selectedPages, setSelectedPages] = useState([]);
+  const [ptzEnabled, setPtzEnabled] = useState(true);
   const [cameraSearch, setCameraSearch] = useState("");
 
   const togglePasswordVisibility = () => {
@@ -195,7 +200,7 @@ function NewUser() {
       password: pass,
       role_name: rolename,
       camera_access: selectedCameras.join(","),
-      page_access: serializePageAccess(selectedPages),
+      page_access: serializePageAccess(applyPtzAccessFlag(selectedPages, ptzEnabled)),
     };
 
     axios
@@ -478,6 +483,20 @@ function NewUser() {
                   </div>
                 </div>
                 <p className="text-sm text-gray-500 mt-2">Selected: {selectedCameras.length}</p>
+                <label className="mt-4 flex items-start gap-3 rounded-lg border border-gray-200 p-3">
+                  <input
+                    type="checkbox"
+                    checked={ptzEnabled}
+                    onChange={(e) => setPtzEnabled(e.target.checked)}
+                    className="mt-1 h-4 w-4"
+                  />
+                  <span>
+                    <span className="block text-sm font-medium text-gray-700">PTZ access</span>
+                    <span className="block text-xs text-gray-500">
+                      Allows PTZ/Image sidebar actions and fullscreen click-to-move.
+                    </span>
+                  </span>
+                </label>
               </div>
             )}
 

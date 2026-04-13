@@ -8,6 +8,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { initFlowbite } from "flowbite";
 import { UserCircleIcon } from "@heroicons/react/24/solid";
 import { BellIcon } from "@heroicons/react/24/outline";
+import "./Navbar.css";
 import { useEvents } from "../EventsContext";
 import { usePermission } from "../PermissionContext";
 import { clearStoredAuth } from "../auth";
@@ -34,14 +35,21 @@ export default function AlternateNav() {
   useEffect(() => {
     const updateTime = () => {
       const now = new Date();
-      const hours = String(now.getHours()).padStart(2, "0");
-      const minutes = String(now.getMinutes()).padStart(2, "0");
-      const seconds = String(now.getSeconds()).padStart(2, "0");
-      setCurrentTime(`${hours}:${minutes}:${seconds}`);
+      const formattedDate = now.toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+      const formattedTime = now.toLocaleTimeString("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+      setCurrentTime(`${formattedDate} ${formattedTime}`);
     };
 
     updateTime();
-    const interval = setInterval(updateTime, 1000); // Update every minute
+    const interval = setInterval(updateTime, 1000);
     return () => clearInterval(interval);
   }, []);
 
@@ -207,34 +215,21 @@ export default function AlternateNav() {
               alt="VaaanInfra"
             />
           </Link>
-          <span style={{ whiteSpace: 'nowrap' }} className="!no-wrap ml-12 titleHeading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
+          <span style={{ whiteSpace: 'nowrap' }} className="!no-wrap ml-12 navbar-title-heading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
             Video Analytics and Management System
           </span>
         </div>
 
         {/* Center Title - Always visible, responsive */}
         <div className="text-center flex-grow">
-
-          {/* <span className="titleHeading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl mr-48">
-            Video Analytics and Management System
-          </span> */}
-          {/* <span className="hidden xs:block text-white font-bold text-sm sm:text-base md:text-lg lg:text-xl xl:text-xl"> */}
-          {/* <span style={{ whiteSpace: 'nowrap' }} className=" titleHeading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
-            <img
-              src={`${process.env.PUBLIC_URL}/National_Highways_Authority_of_India_logo.svg.png`}
-              alt="NHAI Logo"
-              className="h-6 nhai-logo w-auto mr-4"
-            />
-            Delhi - Saharanpur Package-2
-          </span> */}
         </div>
 
         <div className="flex gap-8 items-center space-x-2">
-          <span style={{ whiteSpace: 'nowrap' }} className=" titleHeading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
+          <span style={{ whiteSpace: 'nowrap' }} className="navbar-title-heading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
             <img
               src={`${process.env.PUBLIC_URL}/National_Highways_Authority_of_India_logo.svg.png`}
               alt="NHAI Logo"
-              className="h-6 nhai-logo w-auto mr-4"
+              className="h-6 navbar-nhai-logo w-auto mr-4"
             />
             Delhi - Saharanpur Package-2
           </span>

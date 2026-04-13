@@ -12,16 +12,12 @@ footer {
 }
 
 @media only screen and (max-width: 480px) {
-  .nhai-logo {
-    height: 2.0rem !important;
-  }
-
-  .footerText {
+  .footer-text {
     font-size: 0.53rem !important;
   }
 }
 
-.overlay {
+.footer-overlay {
   position: absolute;
   top: 0;
   left: 0;
@@ -33,7 +29,7 @@ footer {
   /* Ensures the overlay doesn’t interfere with content */
 }
 
-.content {
+.footer-content {
   position: relative;
   z-index: 1;
   /* Content stays on top of the overlay */
