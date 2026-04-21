@@ -41,6 +41,7 @@ const GroupsList = lazy(() => import("./VMS/GroupList/GroupsList"));
 const UserActivity = lazy(() => import("./VMS/UserActivity"));
 const MotionVideo = lazy(() => import("./VMS/MotionVideo"));
 const Events = lazy(() => import("./VMS/Events"));
+const CameraHealth = lazy(() => import("./VMS/CameraHealth"));
 const Messidata = lazy(() => import("./messidata"));
 const RoadCondition = lazy(() => import("./RCM/RoadCondition"));
 const India2 = lazy(() => import("./VidsMap/India2"));
@@ -291,6 +292,16 @@ root.render(
                     <ProtectedRoute pageKey="events">
                       <Navbar />
                       <Events />
+                      <Footer />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/CameraHealth"
+                  element={
+                    <ProtectedRoute pageKey="health_monitoring">
+                      <Navbar />
+                      <CameraHealth />
                       <Footer />
                     </ProtectedRoute>
                   }

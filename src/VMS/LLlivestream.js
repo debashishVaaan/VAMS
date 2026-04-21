@@ -16,8 +16,17 @@ import { useState, useMemo, useCallback } from "react";
 import axios from "axios";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   faBolt,
   faCamera,
+  faCircleInfo,
   faRecordVinyl,
   faRefresh,
   faTimes,
@@ -38,6 +47,7 @@ import {
   faBell,
   faExpand,
   faCompress,
+  faRightLeft,
 } from "@fortawesome/free-solid-svg-icons";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -80,15 +90,196 @@ const STREAM_POSTER_STATUS = {
   IDLE: "idle",
   LOADING: "loading",
   OFFLINE: "offline",
+  PRIMARY_DOWN: "primary-down",
+  SECONDARY_DOWN: "secondary-down",
+};
+const TILE_STREAM_MODE = {
+  PRIMARY: "primary",
+  SECONDARY: "secondary",
 };
 
 const TOTAL_GRID_SLOTS = 225;
+const HEALTH_HISTORY_LIMIT = 120;
+const DIAGNOSTIC_CAUSE_HISTORY_LIMIT = 40;
 const STREAM_RETRY_INTERVAL_MS = 2500;
-const STREAM_OFFLINE_THRESHOLD_ATTEMPT = 3;
+const TILE_STALL_CAUSE_THRESHOLD_MS = 1000;
 const STATUS_REFRESH_INTERVAL_MS = 60 * 1000;
 const STREAM_STATUS_SHARDS = [0, 1, 2, 3, 4];
+const TRANSPARENT_POSTER =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+const PLAYER_SWAP_CLEANUP_MIN_MS = 320;
+const PLAYER_SWAP_CLEANUP_MAX_MS = 1600;
+const PLAYER_SWAP_CLEANUP_POLL_MS = 90;
+const VIDEO_FRAME_READY_TIMEOUT_MS = 1800;
+const VIDEO_FRAME_READY_POLL_MS = 75;
+const BULK_STREAM_LOAD_BATCH_SIZE = 3;
+const LIVE_EDGE_CATCHUP_THRESHOLD_S = 2.0;
+const LIVE_EDGE_CATCHUP_BACKOFF_S = 0.35;
 const EMPTY_CAMERA_STATUS = Object.freeze({ live: null, recording: null });
+const EMPTY_CAMERA_HEALTH_STATUS = Object.freeze({
+  networkOnline: null,
+  rtsp1Status: "unknown",
+  rtsp2Status: "unknown",
+});
 const PRIMARY_STREAM_STORAGE_KEY = "lllivestream-primary_stream_enabled";
+
+function toFiniteNumber(value) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function streamStatusValue(status) {
+  if (status === "running") return 100;
+  if (status === "stale") return 45;
+  if (status === "down") return 0;
+  return null;
+}
+
+function formatHealthPoint(point) {
+  const ts = Number(point?.ts) || Date.now();
+  return {
+    ts,
+    label: new Date(ts).toLocaleTimeString("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }),
+    latencyMs: toFiniteNumber(point?.latencyMs),
+    networkValue: toFiniteNumber(point?.networkValue),
+    rtsp1Value: toFiniteNumber(point?.rtsp1Value),
+    rtsp2Value: toFiniteNumber(point?.rtsp2Value),
+  };
+}
+
+function buildHealthSample(raw) {
+  const ts =
+    Number(
+      raw?.sampleTs ||
+      raw?.networkCheckedAt ||
+      raw?.lastSeenAt ||
+      raw?.rtsp1LastDataAt ||
+      raw?.rtsp2LastDataAt
+    ) || Date.now();
+
+  return formatHealthPoint({
+    ts,
+    latencyMs: raw?.latencyMs,
+    networkValue:
+      raw?.networkOnline === true ? 100 : raw?.networkOnline === false ? 0 : null,
+    rtsp1Value: streamStatusValue(raw?.rtsp1Status),
+    rtsp2Value: streamStatusValue(raw?.rtsp2Status),
+  });
+}
+
+function DiagnosticsHealthTooltip({ active, payload, label }) {
+  if (!active || !payload || !payload.length) {
+    return null;
+  }
+
+  const values = payload.reduce((acc, item) => {
+    acc[item.dataKey] = item.value;
+    return acc;
+  }, {});
+
+  return (
+    <div className="rounded-md border border-white/10 bg-slate-950/90 px-3 py-2 text-xs text-slate-100 shadow-lg">
+      <div className="font-semibold text-white">{label}</div>
+      <div>Network: {values.networkValue == null ? "--" : `${values.networkValue}%`}</div>
+      <div>RTSP 1: {values.rtsp1Value == null ? "--" : `${values.rtsp1Value}%`}</div>
+      <div>RTSP 2: {values.rtsp2Value == null ? "--" : `${values.rtsp2Value}%`}</div>
+      <div>Latency: {values.latencyMs == null ? "--" : `${values.latencyMs} ms`}</div>
+    </div>
+  );
+}
+
+function mergeCameraHealthMap(previous, updates = [], removed = []) {
+  const next = { ...previous };
+
+  removed.forEach((deviceName) => {
+    delete next[deviceName];
+  });
+
+  updates.forEach((raw) => {
+    const deviceName = (raw?.deviceName || raw?.device_name || "").toString().trim();
+    if (!deviceName) {
+      return;
+    }
+
+    const previousEntry = next[deviceName] || EMPTY_CAMERA_HEALTH_STATUS;
+    const historyFromPayload = Array.isArray(raw?.history)
+      ? raw.history.map(formatHealthPoint).slice(-HEALTH_HISTORY_LIMIT)
+      : null;
+    let history = historyFromPayload || previousEntry.history || [];
+
+    if (!historyFromPayload) {
+      const sample = buildHealthSample(raw);
+      if (history.length && history[history.length - 1]?.ts === sample.ts) {
+        history = [...history.slice(0, -1), sample];
+      } else {
+        history = [...history, sample].slice(-HEALTH_HISTORY_LIMIT);
+      }
+    }
+
+    next[deviceName] = {
+      ...previousEntry,
+      deviceName,
+      latencyMs:
+        toFiniteNumber(raw?.latencyMs) !== null
+          ? toFiniteNumber(raw?.latencyMs)
+          : previousEntry.latencyMs ?? null,
+      networkOnline:
+        typeof raw?.networkOnline === "boolean"
+          ? raw.networkOnline
+          : previousEntry.networkOnline ?? null,
+      networkError: raw?.networkError ?? previousEntry.networkError ?? null,
+      rtsp1Status: raw?.rtsp1Status || previousEntry.rtsp1Status || "unknown",
+      rtsp2Status: raw?.rtsp2Status || previousEntry.rtsp2Status || "unknown",
+      rtsp1Running:
+        typeof raw?.rtsp1Running === "boolean"
+          ? raw.rtsp1Running
+          : previousEntry.rtsp1Running ?? false,
+      rtsp2Running:
+        typeof raw?.rtsp2Running === "boolean"
+          ? raw.rtsp2Running
+          : previousEntry.rtsp2Running ?? false,
+      networkCheckedAt: raw?.networkCheckedAt ?? previousEntry.networkCheckedAt ?? null,
+      lastSeenAt: raw?.lastSeenAt ?? previousEntry.lastSeenAt ?? null,
+      sampleTs: raw?.sampleTs ?? previousEntry.sampleTs ?? null,
+      rtsp1LastDataAt: raw?.rtsp1LastDataAt ?? previousEntry.rtsp1LastDataAt ?? null,
+      rtsp2LastDataAt: raw?.rtsp2LastDataAt ?? previousEntry.rtsp2LastDataAt ?? null,
+      rtsp1LastErrorMessage:
+        raw?.rtsp1LastErrorMessage ?? previousEntry.rtsp1LastErrorMessage ?? null,
+      rtsp1LastErrorAt: raw?.rtsp1LastErrorAt ?? previousEntry.rtsp1LastErrorAt ?? null,
+      rtsp1LastReleaseReason:
+        raw?.rtsp1LastReleaseReason ?? previousEntry.rtsp1LastReleaseReason ?? null,
+      rtsp1LastReleaseAt: raw?.rtsp1LastReleaseAt ?? previousEntry.rtsp1LastReleaseAt ?? null,
+      rtsp2LastErrorMessage:
+        raw?.rtsp2LastErrorMessage ?? previousEntry.rtsp2LastErrorMessage ?? null,
+      rtsp2LastErrorAt: raw?.rtsp2LastErrorAt ?? previousEntry.rtsp2LastErrorAt ?? null,
+      rtsp2LastReleaseReason:
+        raw?.rtsp2LastReleaseReason ?? previousEntry.rtsp2LastReleaseReason ?? null,
+      rtsp2LastReleaseAt: raw?.rtsp2LastReleaseAt ?? previousEntry.rtsp2LastReleaseAt ?? null,
+      history,
+    };
+  });
+
+  return next;
+}
+
+function buildCameraHealthQueryParams({ includeHistory = false, cameraName = "" } = {}) {
+  const params = {};
+  const safeCameraName = (cameraName || "").toString().trim();
+
+  if (includeHistory) {
+    params.includeHistory = 1;
+  }
+
+  if (safeCameraName) {
+    params.deviceName = safeCameraName;
+  }
+
+  return params;
+}
 
 export default function LLLive() {
   const [motioncamera, setmotioncamera] = useState("");
@@ -117,6 +308,7 @@ export default function LLLive() {
   const ptzPressStartedAtRef = useRef(0);
   const ptzMinStopTimerRef = useRef(null);
   const ptzReleaseHandledTokenRef = useRef(0);
+  const lastSavedCauseSignatureRef = useRef({});
 
   // Rotation pointer should persist across renders/interval ticks.
   const rotateIndexRef = useRef(0);
@@ -144,7 +336,7 @@ export default function LLLive() {
     const refreshAccess = () => setCameraAccessList(getCameraAccess());
     refreshAccess();
     window.addEventListener('focus', refreshAccess);
-    const interval = setInterval(refreshAccess, 5000); // refresh every 5s
+    const interval = setInterval(refreshAccess, 30000); // refresh every 30s
     return () => {
       window.removeEventListener('focus', refreshAccess);
       clearInterval(interval);
@@ -538,6 +730,77 @@ export default function LLLive() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!api_node) {
+      setCameraHealthStatus({});
+      setCameraHealthPosterStatus({});
+      return undefined;
+    }
+
+    let cancelled = false;
+    const fetchCameraHealthSnapshot = () =>
+      axios
+        .get(api_node + "camera-health", {
+          params: buildCameraHealthQueryParams(),
+        })
+        .then((response) => {
+          if (cancelled) return;
+          const rows = Array.isArray(response?.data) ? response.data : [];
+          setCameraHealthStatus((previous) => mergeCameraHealthMap(previous, rows));
+          setCameraHealthPosterStatus((previous) =>
+            mergeCameraHealthMap(previous, rows)
+          );
+        })
+        .catch((err) => {
+          console.error("Failed to fetch camera health snapshot", err);
+        });
+
+    fetchCameraHealthSnapshot();
+    const handleWindowFocus = () => {
+      fetchCameraHealthSnapshot();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        fetchCameraHealthSnapshot();
+      }
+    };
+
+    window.addEventListener("focus", handleWindowFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", handleWindowFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [api_node]);
+
+  useEffect(() => {
+    if (typeof onPermissionEvent !== "function") {
+      return undefined;
+    }
+
+    return onPermissionEvent((event) => {
+      if (!event || event.type !== "CAMERA_HEALTH_UPDATE") {
+        return;
+      }
+
+      const updates = Array.isArray(event.updates) ? event.updates : [];
+      const removed = Array.isArray(event.removed) ? event.removed : [];
+      if (!updates.length && !removed.length) {
+        return;
+      }
+
+      setCameraHealthStatus((previous) =>
+        mergeCameraHealthMap(previous, updates, removed)
+      );
+      setCameraHealthPosterStatus((previous) =>
+        mergeCameraHealthMap(previous, updates, removed)
+      );
+    });
+  }, [onPermissionEvent]);
+
   // const alarm = localStorage.getItem("alarms");
   const interval = useRef();
   var metadata = useRef([]);
@@ -552,7 +815,7 @@ export default function LLLive() {
   var clickTimeout = useRef(null);
   var scrollTimeout = useRef(null);
   var lastReload = useRef();
-  console.log("MODE IS " + mode);
+  const streamDiagnosticsRef = useRef([]);
   const [darkMode, setDarkMode] = useState(mode);
   const [eventPopUp, setEventPopUp] = useState(true);
   const [connect, setConnect] = useState(true);
@@ -581,6 +844,9 @@ export default function LLLive() {
   const [grid, setGrid] = useState(3);
   const [groups, setGroups] = useState([]);
   const [cameraBackendStatus, setCameraBackendStatus] = useState({});
+  const [cameraHealthStatus, setCameraHealthStatus] = useState({});
+  const [cameraHealthPosterStatus, setCameraHealthPosterStatus] = useState({});
+  const [diagnosticHistoryByCamera, setDiagnosticHistoryByCamera] = useState({});
   const [hasLoadedCameraStatuses, setHasLoadedCameraStatuses] = useState(false);
   const [isActive, setIsActive] = useState(false);
   const [videoCount, setVideoCount] = useState(0);
@@ -596,8 +862,15 @@ export default function LLLive() {
   const [showRotate, setShowRotateModal] = useState(false);
   const [showVideoRotate, setShowVideoRotateModal] = useState(false);
   const [showSnap, setShowSnap] = useState(false);
+  const [diagnosticsModal, setDiagnosticsModal] = useState(null);
+  const diagnosticsModalCameraName = diagnosticsModal
+    ? (getTileCameraName(diagnosticsModal.index) || diagnosticsModal.cameraName || "").trim()
+    : "";
   // Alarm modal state and data
   const [showAlarmModal, setShowAlarmModal] = useState(false);
+  const [streamRuntimeVersion, setStreamRuntimeVersion] = useState(0);
+  const suppressStreamRuntimeVersionRef = useRef(0);
+  const pendingStreamRuntimeVersionRef = useRef(false);
   const [alarmsState, setAlarmsState] = useState(() => {
     try {
       const raw = localStorage.getItem("alarms");
@@ -630,6 +903,72 @@ export default function LLLive() {
     { id: 'STOPPED_VEHICLE', name: 'stopped-vehicle' },
     { id: 'VIDEO_LOSS', name: 'video-loss' },
   ]), []);
+
+  function closeDiagnosticsModal() {
+    setDiagnosticsModal(null);
+  }
+
+  function openDiagnosticsModal(index, cameraName) {
+    const safeCameraName = (cameraName || getTileCameraName(index) || "").trim();
+    if (!safeCameraName) {
+      return;
+    }
+
+    setDiagnosticsModal({
+      index,
+      cameraName: safeCameraName,
+    });
+  }
+
+  useEffect(() => {
+    if (!diagnosticsModal) {
+      return undefined;
+    }
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setDiagnosticsModal(null);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [diagnosticsModal]);
+
+  useEffect(() => {
+    if (!api_node || !diagnosticsModalCameraName) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    axios
+      .get(api_node + "camera-health", {
+        params: buildCameraHealthQueryParams({
+          includeHistory: true,
+          cameraName: diagnosticsModalCameraName,
+        }),
+      })
+      .then((response) => {
+        if (cancelled) {
+          return;
+        }
+
+        const rows = Array.isArray(response?.data) ? response.data : [];
+        setCameraHealthStatus((previous) => mergeCameraHealthMap(previous, rows));
+        setCameraHealthPosterStatus((previous) =>
+          mergeCameraHealthMap(previous, rows)
+        );
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.error("Failed to fetch diagnostics health history", err);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [api_node, diagnosticsModalCameraName]);
 
 
   const requestGroupPermission = async ({ groupName, cameras, activityName = "view", durationMinutes = 5 }) => {
@@ -729,6 +1068,16 @@ export default function LLLive() {
   const [wideDynamicRange, setDynamicRange] = useState(false);
   const [whiteBalance, setWhiteBalance] = useState(false);
   var hlsArr = useRef([]);
+  const standbyHlsArr = useRef([]);
+  const tileVideoRefs = useRef(
+    Array.from({ length: 226 }, () => [null, null])
+  );
+  const [activeVideoSlots, setActiveVideoSlots] = useState(
+    () => new Array(226).fill(0)
+  );
+  const activeVideoSlotRef = useRef(new Array(226).fill(0));
+  const standbyPromotionTicketRef = useRef(new Array(226).fill(0));
+  const oldPlayerCleanupTimeoutRef = useRef(new Array(226).fill(null));
   const streamPosterStatus = useRef(
     new Array(226).fill(STREAM_POSTER_STATUS.IDLE)
   );
@@ -740,8 +1089,13 @@ export default function LLLive() {
 
   var videoLoaded = useRef([]);
   const primaryStreamEnabledRef = useRef(false);
+  const [tileStreamOverrides, setTileStreamOverrides] = useState(
+    () => new Array(226).fill(null)
+  );
+  const tileStreamOverridesRef = useRef(new Array(226).fill(null));
   // Persist drag kind across re-renders (drag may last while state updates happen)
   const dragKindRef = useRef(null); // 'camera' | 'group' | 'video'
+  const removeGridRef = useRef(false);
   let motionVideoElement = document.createElement("video");
   const motionVideoRef = useRef(motionVideoElement);
   motionVideoElement.setAttribute("ref", motionVideoRef);
@@ -758,6 +1112,10 @@ export default function LLLive() {
   }, [layout, layout1, layout2]);
 
   useEffect(() => {
+    removeGridRef.current = removeGrid;
+  }, [removeGrid]);
+
+  useEffect(() => {
     cameraAccessListRef.current = cameraAccessList || [];
   }, [cameraAccessList]);
 
@@ -768,6 +1126,10 @@ export default function LLLive() {
       primaryStreamEnabled ? "true" : "false"
     );
   }, [primaryStreamEnabled]);
+
+  useEffect(() => {
+    tileStreamOverridesRef.current = tileStreamOverrides;
+  }, [tileStreamOverrides]);
 
   useEffect(() => {
     currentPageRef.current = currentPage;
@@ -807,6 +1169,37 @@ export default function LLLive() {
     return Math.min(getCurrentPageStart(page, slotCount) + slotCount, TOTAL_GRID_SLOTS);
   }
 
+  function pageHasAssignedCamera(
+    page,
+    slotCount = getGridSlotCount()
+  ) {
+    const pageStart = getCurrentPageStart(page, slotCount);
+    const pageEnd = getCurrentPageEnd(page, slotCount);
+
+    for (let index = pageStart; index < pageEnd; index += 1) {
+      if ((getTileCameraName(index) || "").trim()) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  function getPopulatedGridPages(
+    slotCount = getGridSlotCount()
+  ) {
+    const pageCount = Math.max(1, Math.ceil(TOTAL_GRID_SLOTS / slotCount));
+    const pages = [];
+
+    for (let page = 0; page < pageCount; page += 1) {
+      if (pageHasAssignedCamera(page, slotCount)) {
+        pages.push(page);
+      }
+    }
+
+    return pages;
+  }
+
   const visibleGridSlotCount = getGridSlotCount();
   const totalGridPages = Math.max(1, Math.ceil(TOTAL_GRID_SLOTS / visibleGridSlotCount));
   const currentPageStart = getCurrentPageStart(currentPage, visibleGridSlotCount);
@@ -838,6 +1231,24 @@ export default function LLLive() {
     });
   }, [currentPage, visibleGridSlotCount]);
 
+  useEffect(() => {
+    if (removeGrid) {
+      return undefined;
+    }
+
+    const page = currentPage;
+    const slotCount = visibleGridSlotCount;
+    const timeoutIds = [0, 180, 700].map((delay) =>
+      setTimeout(() => {
+        catchUpVisiblePageToLive(page, slotCount);
+      }, delay)
+    );
+
+    return () => {
+      timeoutIds.forEach((timeoutId) => clearTimeout(timeoutId));
+    };
+  }, [currentPage, visibleGridSlotCount, removeGrid]);
+
   const idlePoster =
     process.env.PUBLIC_URL +
     (darkMode != "false"
@@ -845,10 +1256,18 @@ export default function LLLive() {
       : "/vid-load-modern.png");
   const loadingPoster = `${process.env.PUBLIC_URL}/stream-poster-loading.svg`;
   const offlinePoster = `${process.env.PUBLIC_URL}/stream-poster-offline.svg`;
+  const primaryDownPoster = `${process.env.PUBLIC_URL}/stream-poster-primary-down.svg`;
+  const secondaryDownPoster = `${process.env.PUBLIC_URL}/stream-poster-secondary-down.svg`;
 
   function resolvePosterForStatus(status) {
     if (status === STREAM_POSTER_STATUS.OFFLINE) {
       return offlinePoster;
+    }
+    if (status === STREAM_POSTER_STATUS.PRIMARY_DOWN) {
+      return primaryDownPoster;
+    }
+    if (status === STREAM_POSTER_STATUS.SECONDARY_DOWN) {
+      return secondaryDownPoster;
     }
     if (status === STREAM_POSTER_STATUS.LOADING) {
       return loadingPoster;
@@ -856,20 +1275,296 @@ export default function LLLive() {
     return idlePoster;
   }
 
-  function syncPosterToVideo(index, status) {
-    const videoElement = document.getElementById("hls-" + parseInt(index));
-    if (videoElement) {
-      videoElement.setAttribute("poster", resolvePosterForStatus(status));
+  function resolvePosterForTile(index, status) {
+    return resolvePosterForStatus(status);
+  }
+
+  function getDecodedFrameCount(videoElement) {
+    if (!videoElement) {
+      return 0;
     }
+
+    const playbackQuality =
+      typeof videoElement.getVideoPlaybackQuality === "function"
+        ? videoElement.getVideoPlaybackQuality()
+        : null;
+
+    return (
+      Number(playbackQuality?.totalVideoFrames) ||
+      Number(videoElement.webkitDecodedFrameCount) ||
+      0
+    );
+  }
+
+  function getBufferedEnd(videoElement) {
+    if (!videoElement) {
+      return null;
+    }
+
+    try {
+      const buffered = videoElement.buffered;
+      if (!buffered || buffered.length <= 0) {
+        return null;
+      }
+      const end = buffered.end(buffered.length - 1);
+      return Number.isFinite(end) ? end : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function catchUpVideoToLiveEdge(
+    videoElement,
+    {
+      thresholdSeconds = LIVE_EDGE_CATCHUP_THRESHOLD_S,
+      backoffSeconds = LIVE_EDGE_CATCHUP_BACKOFF_S,
+    } = {}
+  ) {
+    if (!videoElement) {
+      return false;
+    }
+
+    const bufferedEnd = getBufferedEnd(videoElement);
+    if (bufferedEnd == null) {
+      return false;
+    }
+
+    const currentTime = Number(videoElement.currentTime) || 0;
+    const liveGap = bufferedEnd - currentTime;
+    if (!Number.isFinite(liveGap) || liveGap <= thresholdSeconds) {
+      return false;
+    }
+
+    const targetTime = Math.max(0, bufferedEnd - backoffSeconds);
+
+    try {
+      if (typeof videoElement.fastSeek === "function") {
+        videoElement.fastSeek(targetTime);
+      } else {
+        videoElement.currentTime = targetTime;
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function catchUpVisiblePageToLive(
+    page = currentPageRef.current,
+    slotCount = getGridSlotCount(
+      layoutRef.current,
+      layout1Ref.current,
+      layout2Ref.current,
+      gridRef.current
+    )
+  ) {
+    if (removeGridRef.current) {
+      return;
+    }
+
+    const pageStart = getCurrentPageStart(page, slotCount);
+    const pageEnd = getCurrentPageEnd(page, slotCount);
+
+    for (let index = pageStart; index < pageEnd; index += 1) {
+      catchUpVideoToLiveEdge(getActiveTileVideoElement(index));
+    }
+  }
+
+  function isVideoSurfaceReady(
+    videoElement,
+    {
+      baselineTime = null,
+      baselineFrameCount = null,
+      requireAdvance = false,
+    } = {}
+  ) {
+    if (!videoElement) {
+      return false;
+    }
+
+    const readyState = Number(videoElement.readyState) || 0;
+    const currentTime = Number(videoElement.currentTime) || 0;
+    const videoWidth = Number(videoElement.videoWidth) || 0;
+    const videoHeight = Number(videoElement.videoHeight) || 0;
+    const frameCount = getDecodedFrameCount(videoElement);
+
+    if (readyState < 2 || videoWidth <= 0 || videoHeight <= 0) {
+      return false;
+    }
+
+    if (!requireAdvance) {
+      return frameCount > 0 || currentTime > 0.03;
+    }
+
+    if (baselineFrameCount != null && frameCount > baselineFrameCount) {
+      return true;
+    }
+
+    if (baselineTime != null && currentTime > baselineTime + 0.03) {
+      return true;
+    }
+
+    return false;
+  }
+
+  function resolvePosterForSlot(
+    index,
+    slot,
+    { activeSlot = getActiveVideoSlot(index) } = {}
+  ) {
+    const status = streamPosterStatus.current[index];
+    const waitState = waitOrPlay.current[index];
+    const isActive = slot === activeSlot;
+    const hasCameraAssigned = Boolean((getTileCameraName(index) || "").trim());
+
+    if (!isActive) {
+      return hasCameraAssigned
+        ? TRANSPARENT_POSTER
+        : resolvePosterForTile(index, status);
+    }
+
+    if (status === STREAM_POSTER_STATUS.OFFLINE) {
+      return offlinePoster;
+    }
+
+    if (status === STREAM_POSTER_STATUS.PRIMARY_DOWN) {
+      return primaryDownPoster;
+    }
+
+    if (status === STREAM_POSTER_STATUS.SECONDARY_DOWN) {
+      return secondaryDownPoster;
+    }
+
+    if (status === STREAM_POSTER_STATUS.LOADING) {
+      return loadingPoster;
+    }
+
+    if (
+      hasCameraAssigned &&
+      (waitState === "p" || waitState === "w" || waitState === "r")
+    ) {
+      return TRANSPARENT_POSTER;
+    }
+
+    return resolvePosterForTile(index, status);
+  }
+
+  function syncPosterToVideo(index) {
+    const activeSlot = getActiveVideoSlot(index);
+
+    [0, 1].forEach((slot) => {
+      const videoElement = getTileVideoElementBySlot(index, slot);
+      if (!videoElement) {
+        return;
+      }
+
+      const poster = resolvePosterForSlot(index, slot, { activeSlot });
+      videoElement.setAttribute("poster", poster);
+    });
   }
 
   function setStreamPoster(index, status) {
     if (streamPosterStatus.current[index] === status) {
-      syncPosterToVideo(index, status);
+      syncPosterToVideo(index);
       return;
     }
     streamPosterStatus.current[index] = status;
-    syncPosterToVideo(index, status);
+    syncPosterToVideo(index);
+  }
+
+  function formatBrowserMediaError(code) {
+    switch (Number(code)) {
+      case 1:
+        return "media aborted";
+      case 2:
+        return "network error";
+      case 3:
+        return "decode error";
+      case 4:
+        return "source not supported";
+      default:
+        return "unknown media error";
+    }
+  }
+
+  function formatDiagnosticsTimestamp(value) {
+    const ts = Number(value);
+    if (!Number.isFinite(ts) || ts <= 0) {
+      return "--";
+    }
+
+    return new Date(ts).toLocaleString("en-GB", {
+      hour12: false,
+    });
+  }
+
+function getPlaybackStateLabel(value) {
+    if (value === "p") return "playing";
+    if (value === "w") return "waiting";
+    if (value === "o") return "offline";
+    if (value === "r") return "reconnecting";
+    if (value === "l") return "loading";
+    return "unknown";
+  }
+
+  function updateStreamDiagnostic(index, patch = {}) {
+    const previous = streamDiagnosticsRef.current[index] || {};
+    streamDiagnosticsRef.current[index] = {
+      ...previous,
+      ...patch,
+      at: patch.at || Date.now(),
+    };
+  }
+
+  function normalizeDiagnosticDetail(value) {
+    if (value == null) {
+      return "";
+    }
+    if (typeof value === "string") {
+      return value;
+    }
+    if (typeof value?.message === "string") {
+      return value.message;
+    }
+    if (typeof value?.msg === "string") {
+      return value.msg;
+    }
+    try {
+      return JSON.stringify(value);
+    } catch (e) {
+      return String(value);
+    }
+  }
+
+  function resetStreamDiagnostic(index) {
+    streamDiagnosticsRef.current[index] = null;
+  }
+
+  function markStreamRuntimeChanged() {
+    if (suppressStreamRuntimeVersionRef.current > 0) {
+      pendingStreamRuntimeVersionRef.current = true;
+      return;
+    }
+    setStreamRuntimeVersion((value) => value + 1);
+  }
+
+  async function withSuppressedStreamRuntimeUpdates(task) {
+    suppressStreamRuntimeVersionRef.current += 1;
+    try {
+      return await task();
+    } finally {
+      suppressStreamRuntimeVersionRef.current = Math.max(
+        0,
+        suppressStreamRuntimeVersionRef.current - 1
+      );
+      if (
+        suppressStreamRuntimeVersionRef.current === 0 &&
+        pendingStreamRuntimeVersionRef.current
+      ) {
+        pendingStreamRuntimeVersionRef.current = false;
+        setStreamRuntimeVersion((value) => value + 1);
+      }
+    }
   }
 
   function markStreamLoading(index, streamUrl, { resetAttempts = false } = {}) {
@@ -878,17 +1573,255 @@ export default function LLLive() {
       streamLoadAttempts.current[index] = 1;
     }
     streamSlotUrl.current[index] = streamUrl;
+    resetStreamDiagnostic(index);
     setStreamPoster(index, STREAM_POSTER_STATUS.LOADING);
   }
 
   function resetStreamPosterState(index) {
     streamLoadAttempts.current[index] = 0;
     streamSlotUrl.current[index] = null;
+    resetStreamDiagnostic(index);
     setStreamPoster(index, STREAM_POSTER_STATUS.IDLE);
   }
 
-  function getPosterForSlot(index) {
-    return resolvePosterForStatus(streamPosterStatus.current[index]);
+  function getPosterForSlot(index, slot = getActiveVideoSlot(index)) {
+    return resolvePosterForSlot(index, slot);
+  }
+
+  function getActiveVideoSlot(index) {
+    return activeVideoSlotRef.current[index] === 1 ? 1 : 0;
+  }
+
+  function getStandbyVideoSlot(index) {
+    return getActiveVideoSlot(index) === 0 ? 1 : 0;
+  }
+
+  function getTileVideoElementBySlot(index, slot) {
+    return tileVideoRefs.current[index]?.[slot] || null;
+  }
+
+  function getActiveTileVideoElement(index) {
+    return getTileVideoElementBySlot(index, getActiveVideoSlot(index));
+  }
+
+  function getStandbyTileVideoElement(index) {
+    return getTileVideoElementBySlot(index, getStandbyVideoSlot(index));
+  }
+
+  function syncLogicalVideoRefs(index) {
+    const activeVideo = getActiveTileVideoElement(index);
+    videoRotateRef.current[index] = activeVideo || null;
+    if (parseInt(index, 10) === 225) {
+      bigVideo.current = activeVideo || null;
+    }
+  }
+
+  function setTileVideoRef(index, slot, element) {
+    if (!tileVideoRefs.current[index]) {
+      tileVideoRefs.current[index] = [null, null];
+    }
+    tileVideoRefs.current[index][slot] = element;
+
+    if (element) {
+      syncPosterToVideo(index);
+    }
+
+    if (getActiveVideoSlot(index) === slot) {
+      syncLogicalVideoRefs(index);
+    }
+  }
+
+  function updateActiveVideoSlot(index, slot) {
+    activeVideoSlotRef.current[index] = slot;
+    syncLogicalVideoRefs(index);
+    syncPosterToVideo(index);
+    setActiveVideoSlots((previous) => {
+      if (previous[index] === slot) {
+        return previous;
+      }
+      const next = [...previous];
+      next[index] = slot;
+      return next;
+    });
+  }
+
+  function resetTileVideoSlot(index) {
+    standbyPromotionTicketRef.current[index] =
+      (standbyPromotionTicketRef.current[index] || 0) + 1;
+    if (oldPlayerCleanupTimeoutRef.current[index]) {
+      clearTimeout(oldPlayerCleanupTimeoutRef.current[index]);
+      oldPlayerCleanupTimeoutRef.current[index] = null;
+    }
+    updateActiveVideoSlot(index, 0);
+  }
+
+  function resetVideoElementSurface(videoElement) {
+    if (!videoElement) {
+      return;
+    }
+    try {
+      videoElement.style.opacity = "";
+      videoElement.style.zIndex = "";
+      videoElement.style.pointerEvents = "";
+      videoElement.removeAttribute("src");
+      videoElement.load();
+    } catch (e) {
+      console.log(e);
+    }
+  }
+
+  function destroyStoredPlayerEntry(
+    entry,
+    { detachMedia = true, unloadPlayer = true } = {}
+  ) {
+    try {
+      const player = entry?.hls;
+      if (!player) {
+        return;
+      }
+      if (detachMedia) {
+        player.detachMediaElement?.();
+      }
+      if (unloadPlayer) {
+        player.unload?.();
+      }
+      player.destroy?.();
+    } catch (e) {
+      console.log(e);
+    }
+  }
+
+  function destroyStandbyPlayerInstance(index) {
+    standbyPromotionTicketRef.current[index] =
+      (standbyPromotionTicketRef.current[index] || 0) + 1;
+    if (oldPlayerCleanupTimeoutRef.current[index]) {
+      clearTimeout(oldPlayerCleanupTimeoutRef.current[index]);
+      oldPlayerCleanupTimeoutRef.current[index] = null;
+    }
+    destroyStoredPlayerEntry(standbyHlsArr.current[index]);
+    standbyHlsArr.current[index] = {};
+  }
+
+  function destroyAllPlayerInstances(index) {
+    destroyPlayerInstance(index);
+    destroyStandbyPlayerInstance(index);
+  }
+
+  function clearActivePlayerInstance(index) {
+    destroyPlayerInstance(index);
+    hlsArr.current[index] = {
+      ...(hlsArr.current[index] || {}),
+      hls: null,
+      video: getActiveTileVideoElement(index) || hlsArr.current[index]?.video || null,
+    };
+  }
+
+  function forceTileOffline(index) {
+    clearActivePlayerInstance(index);
+    destroyStandbyPlayerInstance(index);
+    resetVideoElementSurface(getActiveTileVideoElement(index));
+    resetStandbyVideoSurface(index);
+    waitOrPlay.current[index] = "o";
+    checkWaitOrPlay.current[index] = Date.now();
+    setStreamPoster(index, STREAM_POSTER_STATUS.OFFLINE);
+    markStreamRuntimeChanged();
+  }
+
+  function resetStandbyVideoSurface(index) {
+    const standbyVideo = getStandbyTileVideoElement(index);
+    resetVideoElementSurface(standbyVideo);
+  }
+
+  function promoteStandbyPlayer(index) {
+    if (oldPlayerCleanupTimeoutRef.current[index]) {
+      clearTimeout(oldPlayerCleanupTimeoutRef.current[index]);
+      oldPlayerCleanupTimeoutRef.current[index] = null;
+    }
+
+    const previousActiveSlot = getActiveVideoSlot(index);
+    const nextActiveSlot = getStandbyVideoSlot(index);
+    const previousActiveEntry = hlsArr.current[index] || {};
+    const previousActiveVideo =
+      previousActiveEntry.video || getTileVideoElementBySlot(index, previousActiveSlot);
+    const standbyEntry = standbyHlsArr.current[index] || {};
+    const standbyVideo =
+      standbyEntry.video || getTileVideoElementBySlot(index, nextActiveSlot);
+
+    if (!standbyEntry.hls || !standbyVideo) {
+      return false;
+    }
+
+    hlsArr.current[index] = {
+      ...standbyEntry,
+      video: standbyVideo,
+    };
+    standbyHlsArr.current[index] = {};
+    updateActiveVideoSlot(index, nextActiveSlot);
+
+    const previousTransform = previousActiveVideo?.style?.transform || "";
+    const nextTransform = standbyVideo?.style?.transform || previousTransform;
+    if (nextTransform && standbyVideo) {
+      standbyVideo.style.transform = nextTransform;
+    }
+
+    if (previousActiveVideo && previousActiveVideo !== standbyVideo) {
+      previousActiveVideo.style.opacity = "1";
+      previousActiveVideo.style.zIndex = "12";
+      previousActiveVideo.style.pointerEvents = "none";
+    }
+
+    const promotedAt = Date.now();
+
+    const cleanupPreviousActive = () => {
+      oldPlayerCleanupTimeoutRef.current[index] = null;
+      destroyStoredPlayerEntry(previousActiveEntry);
+      if (previousActiveVideo && previousActiveVideo !== standbyVideo) {
+        previousActiveVideo.style.transform = nextTransform;
+        resetVideoElementSurface(previousActiveVideo);
+      }
+    };
+
+    const schedulePreviousActiveCleanup = () => {
+      const elapsedMs = Date.now() - promotedAt;
+      const shouldKeepHolding =
+        elapsedMs < PLAYER_SWAP_CLEANUP_MIN_MS ||
+        (!isVideoSurfaceReady(standbyVideo) &&
+          elapsedMs < PLAYER_SWAP_CLEANUP_MAX_MS);
+
+      if (shouldKeepHolding) {
+        oldPlayerCleanupTimeoutRef.current[index] = setTimeout(
+          schedulePreviousActiveCleanup,
+          PLAYER_SWAP_CLEANUP_POLL_MS
+        );
+        return;
+      }
+
+      cleanupPreviousActive();
+    };
+
+    oldPlayerCleanupTimeoutRef.current[index] = setTimeout(
+      schedulePreviousActiveCleanup,
+      PLAYER_SWAP_CLEANUP_MIN_MS
+    );
+
+    return true;
+  }
+
+  function parseVideoEventContext(eventOrElement) {
+    const id =
+      eventOrElement?.currentTarget?.id ||
+      eventOrElement?.target?.id ||
+      eventOrElement?.id ||
+      "";
+    const match = id.match(/^hls-(\d+)(-standby)?$/);
+    if (!match) {
+      return { index: null, isStandby: false };
+    }
+
+    return {
+      index: parseInt(match[1], 10),
+      isStandby: Boolean(match[2]),
+    };
   }
 
   function waitForPosterPaint() {
@@ -904,10 +1837,133 @@ export default function LLLive() {
     });
   }
 
+  function waitForVideoFramePaint(videoElement) {
+    return new Promise((resolve) => {
+      if (!videoElement) {
+        resolve(false);
+        return;
+      }
+
+      let settled = false;
+      let pollTimeoutId = null;
+      let videoFrameCallbackId = null;
+      const baselineTime = Number(videoElement.currentTime) || 0;
+      const baselineFrameCount = getDecodedFrameCount(videoElement);
+      const startedAt = Date.now();
+
+      const cleanup = () => {
+        if (pollTimeoutId) {
+          clearTimeout(pollTimeoutId);
+          pollTimeoutId = null;
+        }
+        if (
+          videoFrameCallbackId !== null &&
+          typeof videoElement.cancelVideoFrameCallback === "function"
+        ) {
+          videoElement.cancelVideoFrameCallback(videoFrameCallbackId);
+        }
+      };
+
+      const finish = (isReady) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanup();
+        resolve(isReady);
+      };
+
+      const afterPaint = () => {
+        if (
+          typeof window !== "undefined" &&
+          typeof window.requestAnimationFrame === "function"
+        ) {
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => {
+              finish(true);
+            });
+          });
+          return;
+        }
+        setTimeout(() => finish(true), 0);
+      };
+
+      const pollForReadyFrame = () => {
+        if (
+          isVideoSurfaceReady(videoElement, {
+            baselineTime,
+            baselineFrameCount,
+            requireAdvance: true,
+          })
+        ) {
+          afterPaint();
+          return;
+        }
+
+        if (Date.now() - startedAt >= VIDEO_FRAME_READY_TIMEOUT_MS) {
+          finish(false);
+          return;
+        }
+
+        pollTimeoutId = setTimeout(pollForReadyFrame, VIDEO_FRAME_READY_POLL_MS);
+      };
+
+      if (typeof videoElement.requestVideoFrameCallback === "function") {
+        videoFrameCallbackId = videoElement.requestVideoFrameCallback(() => {
+          pollForReadyFrame();
+        });
+      }
+
+      pollForReadyFrame();
+    });
+  }
+
+  async function promoteStandbyPlayerWhenReady(index) {
+    const nextTicket = (standbyPromotionTicketRef.current[index] || 0) + 1;
+    standbyPromotionTicketRef.current[index] = nextTicket;
+
+    const standbyVideo = getStandbyTileVideoElement(index);
+    const isReady = await waitForVideoFramePaint(standbyVideo);
+
+    if (standbyPromotionTicketRef.current[index] !== nextTicket) {
+      return;
+    }
+
+    if (!isReady) {
+      setTimeout(() => {
+        if (standbyPromotionTicketRef.current[index] !== nextTicket) {
+          return;
+        }
+        promoteStandbyPlayerWhenReady(index).catch((e) => {
+          console.log(e);
+        });
+      }, 120);
+      return;
+    }
+
+    if (!promoteStandbyPlayer(index)) {
+      return;
+    }
+
+    waitOrPlay.current[index] = "p";
+    checkWaitOrPlay.current[index] = Date.now();
+    streamLoadAttempts.current[index] = 0;
+    resetStreamDiagnostic(index);
+    setStreamPoster(index, STREAM_POSTER_STATUS.IDLE);
+    markStreamRuntimeChanged();
+  }
+
+  useEffect(() => {
+    activeVideoSlotRef.current = activeVideoSlots;
+    for (let i = 0; i <= TOTAL_GRID_SLOTS; i += 1) {
+      syncLogicalVideoRefs(i);
+    }
+  }, [activeVideoSlots]);
+
   useEffect(() => {
     for (let i = 0; i < 226; i++) {
       if (streamPosterStatus.current[i] === STREAM_POSTER_STATUS.IDLE) {
-        syncPosterToVideo(i, STREAM_POSTER_STATUS.IDLE);
+        syncPosterToVideo(i);
       }
     }
   }, [darkMode]);
@@ -990,12 +2046,29 @@ export default function LLLive() {
   }
 
   async function createHLS(url, vid, i, options = {}) {
+    const { recovery = false } = options;
+    const targetVideo =
+      vid ||
+      (recovery
+        ? getStandbyTileVideoElement(i)
+        : getActiveTileVideoElement(i));
     try {
-      markStreamLoading(i, url, options);
+      if (!targetVideo) {
+        return;
+      }
+
+      if (recovery) {
+        streamSlotUrl.current[i] = url;
+      } else {
+        destroyStandbyPlayerInstance(i);
+        resetStandbyVideoSurface(i);
+        markStreamLoading(i, url, options);
+      }
       metadata.current[i] = false;
-      waitOrPlay.current[i] = "l";
+      waitOrPlay.current[i] = recovery ? "r" : "l";
       checkWaitOrPlay.current[i] = Date.now();
-      vid.controls = false;
+      markStreamRuntimeChanged();
+      targetVideo.controls = false;
       var player = Mpegts.createPlayer(
         {
           type: "mse", // could also be mpegts, m2ts, flv, mse
@@ -1007,9 +2080,14 @@ export default function LLLive() {
         config
 
       );
-      player.attachMediaElement(vid);
+      player.attachMediaElement(targetVideo);
       player.on("error", (err) => {
         console.log("error", err);
+        updateStreamDiagnostic(i, {
+          source: "player",
+          label: "player error",
+          detail: normalizeDiagnosticDetail(err),
+        });
       });
       player.load();
       // player.play();
@@ -1023,24 +2101,47 @@ export default function LLLive() {
       player.on(Mpegts.Events.METADATA_ARRIVED, () => {
         metadata.current[i] = true;
       });
-      player.on(Mpegts.Events.ERROR, (e) => {
-        console.log(e);
+      player.on(Mpegts.Events.ERROR, (errorType, errorDetail, errorInfo) => {
+        console.log(errorType, errorDetail, errorInfo);
+        updateStreamDiagnostic(i, {
+          source: "mpegts",
+          label: errorType || "mpegts error",
+          detail: [errorDetail, errorInfo?.msg, errorInfo?.message]
+            .filter(Boolean)
+            .join(" | "),
+        });
       });
       player.on(Mpegts.ErrorTypes.MEDIA_ERROR, (e) => {
         console.log(e);
+        updateStreamDiagnostic(i, {
+          source: "mpegts",
+          label: "media error",
+          detail: normalizeDiagnosticDetail(e),
+        });
       });
       player.on(Mpegts.ErrorTypes.NETWORK_ERROR, (e) => {
         console.log(e);
+        updateStreamDiagnostic(i, {
+          source: "mpegts",
+          label: "network error",
+          detail: normalizeDiagnosticDetail(e),
+        });
       });
       player.on(Mpegts.ErrorTypes.OTHER_ERROR, (e) => {
         console.log(e);
+        updateStreamDiagnostic(i, {
+          source: "mpegts",
+          label: "other error",
+          detail: normalizeDiagnosticDetail(e),
+        });
         handlePlayerError(e);
       });
 
-      hlsArr.current[i] = {
+      const targetStore = recovery ? standbyHlsArr.current : hlsArr.current;
+      targetStore[i] = {
         hls: player,
         url: url,
-        video: vid,
+        video: targetVideo,
       };
 
 
@@ -1070,8 +2171,50 @@ export default function LLLive() {
     return segments[segments.length - 1] || "";
   }
 
+  function getTileStreamOverride(index) {
+    return tileStreamOverridesRef.current[parseInt(index, 10)] || null;
+  }
+
+  function setTileStreamOverride(index, mode) {
+    const normalizedIndex = parseInt(index, 10);
+    tileStreamOverridesRef.current[normalizedIndex] = mode;
+    setTileStreamOverrides((previous) => {
+      if (previous[normalizedIndex] === mode) {
+        return previous;
+      }
+      const next = [...previous];
+      next[normalizedIndex] = mode;
+      return next;
+    });
+  }
+
+  function clearTileStreamOverride(index) {
+    setTileStreamOverride(index, null);
+  }
+
+  function getResolvedTileStreamMode(index) {
+    const normalizedIndex = parseInt(index, 10);
+    const override = getTileStreamOverride(normalizedIndex);
+
+    if (override === TILE_STREAM_MODE.PRIMARY) {
+      return TILE_STREAM_MODE.PRIMARY;
+    }
+
+    if (override === TILE_STREAM_MODE.SECONDARY) {
+      return TILE_STREAM_MODE.SECONDARY;
+    }
+
+    if (normalizedIndex === 225) {
+      return TILE_STREAM_MODE.PRIMARY;
+    }
+
+    return primaryStreamEnabledRef.current
+      ? TILE_STREAM_MODE.PRIMARY
+      : TILE_STREAM_MODE.SECONDARY;
+  }
+
   function shouldUsePrimaryStream(index) {
-    return parseInt(index, 10) === 225 || primaryStreamEnabledRef.current;
+    return getResolvedTileStreamMode(index) === TILE_STREAM_MODE.PRIMARY;
   }
 
   function getStreamUrlFromPath(streamPath, index) {
@@ -1158,6 +2301,546 @@ export default function LLLive() {
     return cameraBackendStatus[cameraName] || EMPTY_CAMERA_STATUS;
   }
 
+  function getCameraHealth(cameraName) {
+    if (!cameraName) {
+      return EMPTY_CAMERA_HEALTH_STATUS;
+    }
+    return cameraHealthStatus[cameraName] || EMPTY_CAMERA_HEALTH_STATUS;
+  }
+
+  function getPosterHealth(cameraName) {
+    if (!cameraName) {
+      return EMPTY_CAMERA_HEALTH_STATUS;
+    }
+    return cameraHealthPosterStatus[cameraName] || EMPTY_CAMERA_HEALTH_STATUS;
+  }
+
+  function getTileRuntimeState(index) {
+    const waitState = waitOrPlay.current[index];
+    const lastTransitionAt = Number(checkWaitOrPlay.current[index]) || 0;
+    const stallMs = lastTransitionAt ? Date.now() - lastTransitionAt : 0;
+    const attempts = streamLoadAttempts.current[index] || 0;
+
+    return {
+      waitState,
+      lastTransitionAt,
+      stallMs,
+      attempts,
+    };
+  }
+
+  function isTileReconnecting(index, cameraName) {
+    const safeCameraName = (cameraName || "").trim();
+    if (!safeCameraName) {
+      return false;
+    }
+
+    if (getSelectedStreamDownPosterStatus(index, safeCameraName)) {
+      return false;
+    }
+
+    const { waitState, stallMs, attempts } = getTileRuntimeState(index);
+    if (stallMs < TILE_STALL_CAUSE_THRESHOLD_MS) {
+      return false;
+    }
+
+    if (waitState !== "r" && !(waitState === "l" && attempts > 1)) {
+      return false;
+    }
+
+    return getCameraStatus(safeCameraName).live !== false;
+  }
+
+  function getSelectedStreamKey(index) {
+    return shouldUsePrimaryStream(index) ? "rtsp1" : "rtsp2";
+  }
+
+  function shouldForceTileOffline(index, cameraName) {
+    const safeCameraName = (cameraName || getTileCameraName(index) || "").trim();
+    if (!safeCameraName) {
+      return false;
+    }
+
+    return getCameraStatus(safeCameraName).live === false;
+  }
+
+  function getSelectedStreamDownPosterStatus(index, cameraName) {
+    const safeCameraName = (cameraName || "").trim();
+    if (!safeCameraName) {
+      return null;
+    }
+
+    if (shouldForceTileOffline(index, safeCameraName)) {
+      return STREAM_POSTER_STATUS.OFFLINE;
+    }
+
+    const health = getPosterHealth(safeCameraName);
+    const selectedStreamKey = getSelectedStreamKey(index);
+    const selectedStreamStatus = health[`${selectedStreamKey}Status`] || "unknown";
+
+    if (selectedStreamStatus !== "down") {
+      return null;
+    }
+
+    return selectedStreamKey === "rtsp1"
+      ? STREAM_POSTER_STATUS.PRIMARY_DOWN
+      : STREAM_POSTER_STATUS.SECONDARY_DOWN;
+  }
+
+  async function toggleTileStreamMode(index) {
+    const nextMode = shouldUsePrimaryStream(index)
+      ? TILE_STREAM_MODE.SECONDARY
+      : TILE_STREAM_MODE.PRIMARY;
+
+    setTileStreamOverride(index, nextMode);
+    try {
+      await restartStreamAtIndex(index, { resetAttempts: true });
+    } catch (e) {
+      console.log(e);
+    }
+  }
+
+  function renderTileToolbar(index, cameraName, options = {}) {
+    const { fullscreen = false } = options;
+
+    if (isTileReconnecting(index, cameraName)) {
+      return (
+        <div className="live-tile-toolbar">
+          <span
+            className="live-tile-reconnecting-label"
+            title="Stream is reconnecting"
+          >
+            Reconnecting
+          </span>
+        </div>
+      );
+    }
+
+    return (
+      <div className="live-tile-toolbar">
+        {!fullscreen ? (
+          <button
+            onClick={() => toggleTileStreamMode(index)}
+            title={`${shouldUsePrimaryStream(index) ? "Primary" : "Secondary"} stream active. Switch to ${shouldUsePrimaryStream(index) ? "secondary" : "primary"} stream`}
+            aria-label={`${shouldUsePrimaryStream(index) ? "Primary" : "Secondary"} stream active. Switch to ${shouldUsePrimaryStream(index) ? "secondary" : "primary"} stream`}
+            className={`live-tile-icon-btn ${shouldUsePrimaryStream(index) ? "" : "live-tile-icon-btn-active"}`}
+          >
+            <FontAwesomeIcon icon={faRightLeft} />
+          </button>
+        ) : null}
+        <button
+          className="live-tile-icon-btn"
+          onClick={() => snapshot(index)}
+          title="Snapshot"
+          aria-label="Snapshot"
+        >
+          <FontAwesomeIcon icon={faCamera} />
+        </button>
+        <button
+          onClick={() => reloadVideo(index)}
+          title="Reload stream"
+          aria-label="Reload stream"
+          className="live-tile-icon-btn"
+        >
+          <FontAwesomeIcon icon={faRefresh} />
+        </button>
+        {cameraName ? (
+          <button
+            onClick={() => openDiagnosticsModal(index, cameraName)}
+            title="Health diagnostics"
+            aria-label="Health diagnostics"
+            className="live-tile-icon-btn"
+          >
+            <FontAwesomeIcon icon={faCircleInfo} />
+          </button>
+        ) : null}
+        {startStopRecording[index] ? (
+          <button
+            onClick={() => startRecording(index)}
+            title="Start recording"
+            aria-label="Start recording"
+            className="live-tile-icon-btn"
+          >
+            <FontAwesomeIcon icon={faRecordVinyl} />
+          </button>
+        ) : (
+          <button
+            onClick={() => stopRecording(index)}
+            title="Stop recording"
+            aria-label="Stop recording"
+            className="live-tile-icon-btn text-red-400"
+          >
+            <FontAwesomeIcon
+              icon={faRecordVinyl}
+              beatFade={!fullscreen}
+            />
+          </button>
+        )}
+        <button
+          onClick={() => handleInstant(index)}
+          title="Instant replay"
+          aria-label="Instant replay"
+          className="live-tile-icon-btn"
+        >
+          <FontAwesomeIcon icon={faBolt} />
+        </button>
+        {fullscreen ? (
+          zoomState ? (
+            <button
+              className="live-tile-icon-btn text-red-400"
+              onClick={() => resetZoom()}
+              title="Reset zoom"
+              aria-label="Reset zoom"
+            >
+              <FontAwesomeIcon icon={faSearchMinus} />
+            </button>
+          ) : (
+            <button
+              id="toggle-zoom"
+              className="live-tile-icon-btn"
+              onClick={() => toggleZoom()}
+              title="Enable zoom"
+              aria-label="Enable zoom"
+            >
+              <FontAwesomeIcon icon={faSearchPlus} />
+            </button>
+          )
+        ) : (
+          <button
+            onClick={() => videoRotate(index)}
+            title="Rotate video"
+            aria-label="Rotate video"
+            className="live-tile-icon-btn"
+          >
+            <FontAwesomeIcon icon={faRotateRight} />
+          </button>
+        )}
+        <button
+          onClick={() =>
+            toggleBrowserFullscreen(fullscreen ? "vid-div-full" : "vid-div-" + index)
+          }
+          title={
+            browserFullscreenElementId === (fullscreen ? "vid-div-full" : "vid-div-" + index)
+              ? "Exit browser fullscreen"
+              : "Browser fullscreen"
+          }
+          aria-label={
+            browserFullscreenElementId === (fullscreen ? "vid-div-full" : "vid-div-" + index)
+              ? "Exit browser fullscreen"
+              : "Browser fullscreen"
+          }
+          className="live-tile-icon-btn"
+        >
+          <FontAwesomeIcon
+            icon={
+              browserFullscreenElementId === (fullscreen ? "vid-div-full" : "vid-div-" + index)
+                ? faCompress
+                : faExpand
+            }
+          />
+        </button>
+      </div>
+    );
+  }
+
+  function renderGridVideoLayers(index) {
+    const activeSlot = activeVideoSlots[index] === 1 ? 1 : 0;
+
+    return [0, 1].map((slot) => {
+      const isActive = activeSlot === slot;
+      return (
+        <video
+          key={`grid-video-${index}-${slot}`}
+          playsInline
+          onEnded={(e) => {
+            checkwait(e);
+          }}
+          onWaiting={(e) => {
+            checkwait(e);
+          }}
+          onPlaying={(e) => {
+            checkplay(e);
+          }}
+          onStalled={(e) => {
+            checkwait(e);
+          }}
+          onSuspend={(e) => {
+            checkwait(e);
+          }}
+          muted
+          onError={(e) => {
+            handleVideoElementError(e);
+            e.preventDefault();
+          }}
+          draggable={isActive ? "true" : undefined}
+          onDragStart={isActive ? (ev) => dragStartHandleVideo(ev) : undefined}
+          onDragOver={isActive ? (ev) => dragOverHandler(ev) : undefined}
+          onDrop={isActive ? (ev) => dropHandler(ev) : undefined}
+          autoPlay
+          id={isActive ? "hls-" + index : "hls-" + index + "-standby"}
+          poster={getPosterForSlot(index, slot)}
+          style={{
+            transformOrigin: "center center",
+            position: "absolute",
+            inset: 0,
+          }}
+          ref={(el) => setTileVideoRef(index, slot, el)}
+          className={`vid tile-video-layer ${isActive ? "tile-video-active z-10" : "tile-video-standby z-0"}`}
+        ></video>
+      );
+    });
+  }
+
+  function renderFullscreenVideoLayers() {
+    const index = 225;
+    const activeSlot = activeVideoSlots[index] === 1 ? 1 : 0;
+
+    return [0, 1].map((slot) => {
+      const isActive = activeSlot === slot;
+      return (
+        <video
+          key={`fullscreen-video-${slot}`}
+          playsInline
+          onWheel={isActive ? (e) => {
+            scrollZoom(e);
+          } : undefined}
+          onClick={isActive ? (e) => {
+            if (!zoomEnabled.current) {
+              clickToMove(e);
+            }
+          } : undefined}
+          onEnded={(e) => {
+            checkwait(e);
+          }}
+          onWaiting={(e) => {
+            checkwait(e);
+          }}
+          onPlaying={(e) => {
+            checkplay(e);
+          }}
+          onStalled={(e) => {
+            checkwait(e);
+          }}
+          onSuspend={(e) => {
+            checkwait(e);
+          }}
+          muted
+          onError={(e) => {
+            handleVideoElementError(e);
+            e.preventDefault();
+          }}
+          autoPlay
+          id={isActive ? "hls-225" : "hls-225-standby"}
+          poster={getPosterForSlot(225, slot)}
+          className={`vid-full ml-auto mr-auto tile-video-layer-full ${isActive ? "tile-video-active z-[80]" : "tile-video-standby z-[70]"}`}
+          ref={(el) => setTileVideoRef(225, slot, el)}
+          style={{ position: "absolute", inset: 0, margin: "auto" }}
+        ></video>
+      );
+    });
+  }
+
+  function getTileProbableCause(index, cameraName) {
+    const safeCameraName = (cameraName || "").trim();
+    if (!safeCameraName) {
+      return null;
+    }
+
+    const { waitState, stallMs } = getTileRuntimeState(index);
+    const posterStatus = streamPosterStatus.current[index];
+    const liveStatus = getCameraStatus(safeCameraName);
+    const isOfflineTile =
+      (waitState === "o" ||
+        posterStatus === STREAM_POSTER_STATUS.OFFLINE ||
+        liveStatus.live === false) &&
+      stallMs >= TILE_STALL_CAUSE_THRESHOLD_MS;
+    const isWaitingTile = waitState === "w" && stallMs >= TILE_STALL_CAUSE_THRESHOLD_MS;
+    const isRetryingTile = isTileReconnecting(index, safeCameraName);
+
+    if (!isOfflineTile && !isWaitingTile && !isRetryingTile) {
+      return null;
+    }
+
+    const health = getCameraHealth(safeCameraName);
+    const selectedStreamKey = shouldUsePrimaryStream(index) ? "rtsp1" : "rtsp2";
+    const selectedStreamLabel = selectedStreamKey === "rtsp1" ? "RTSP 1" : "RTSP 2";
+    const selectedStreamStatus = health[`${selectedStreamKey}Status`] || "unknown";
+    const selectedStreamLastErrorMessage = health[`${selectedStreamKey}LastErrorMessage`] || null;
+    const selectedStreamLastReleaseReason = health[`${selectedStreamKey}LastReleaseReason`] || null;
+    const browserDiagnostic = streamDiagnosticsRef.current[index];
+
+    if (
+      browserDiagnostic &&
+      Number(browserDiagnostic.at) > 0 &&
+      Date.now() - Number(browserDiagnostic.at) <= 15000
+    ) {
+      return {
+        label: `Browser ${browserDiagnostic.label || "error"}`,
+        detail: browserDiagnostic.detail || "The browser player reported a local playback error.",
+        tone: browserDiagnostic.source === "html5-video" ? "rose" : "sky",
+      };
+    }
+
+    if (health.networkOnline === false) {
+      return {
+        label: "Network offline",
+        detail:
+          health.networkError ||
+          "Camera did not answer the backend reachability probe.",
+        tone: "rose",
+      };
+    }
+
+    if (selectedStreamStatus === "stale") {
+      return {
+        label: `${selectedStreamLabel} stale`,
+        detail:
+          selectedStreamLastErrorMessage ||
+          selectedStreamLastReleaseReason ||
+          "Camera is reachable, but that RTSP stream briefly stopped delivering data.",
+        tone: "amber",
+      };
+    }
+
+    if (selectedStreamStatus === "down") {
+      return {
+        label: `${selectedStreamLabel} down`,
+        detail:
+          selectedStreamLastErrorMessage ||
+          selectedStreamLastReleaseReason ||
+          "Camera is reachable, but the selected RTSP/ffmpeg path is down.",
+        tone: "rose",
+      };
+    }
+
+    if (isOfflineTile && liveStatus.live === false) {
+      return {
+        label: "Stream proxy offline",
+        detail: "The shard process reports no live ffmpeg stream for this camera.",
+        tone: "rose",
+      };
+    }
+
+    if (health.networkOnline === true && selectedStreamStatus === "running") {
+      return {
+        label: "Playback stalled locally",
+        detail: "Backend sees the stream as healthy; the stall is likely in browser playback or buffering.",
+        tone: "sky",
+      };
+    }
+
+    if (isRetryingTile) {
+      return {
+        label: "Reconnecting stream",
+        detail: "The tile is retrying and waiting for a clearer backend health signal.",
+        tone: "slate",
+      };
+    }
+
+    return {
+      label: "Checking stream health",
+      detail: "The tile stalled before the backend classified the exact reason.",
+      tone: "slate",
+    };
+  }
+
+  function getTileDiagnostics(index, cameraName) {
+    const safeCameraName = (cameraName || "").trim();
+    if (!safeCameraName) {
+      return null;
+    }
+
+    const cause = getTileProbableCause(index, safeCameraName);
+    const health = getCameraHealth(safeCameraName);
+    const liveStatus = getCameraStatus(safeCameraName);
+    const browserDiagnostic = streamDiagnosticsRef.current[index];
+    const waitState = waitOrPlay.current[index];
+    const lastTransitionAt = Number(checkWaitOrPlay.current[index]) || 0;
+    const selectedStreamKey = shouldUsePrimaryStream(index) ? "rtsp1" : "rtsp2";
+    const selectedStreamLabel = selectedStreamKey === "rtsp1" ? "RTSP 1" : "RTSP 2";
+    const stallMs = lastTransitionAt ? Date.now() - lastTransitionAt : 0;
+
+    return {
+      cameraName: safeCameraName,
+      cause,
+      causeHistory: diagnosticHistoryByCamera[safeCameraName] || [],
+      healthHistory: Array.isArray(health.history) ? health.history : [],
+      selectedStreamLabel,
+      playbackState: getPlaybackStateLabel(waitState),
+      stallMs,
+      browserDiagnostic,
+      liveStatus,
+      health,
+    };
+  }
+
+  useEffect(() => {
+    const pendingEntries = [];
+    const activeCameraNames = new Set();
+
+    for (let index = 0; index <= TOTAL_GRID_SLOTS; index += 1) {
+      const cameraName = getTileCameraName(index);
+      if (!cameraName) {
+        continue;
+      }
+
+      const diagnostics = getTileDiagnostics(index, cameraName);
+      if (!diagnostics?.cause) {
+        continue;
+      }
+
+      activeCameraNames.add(cameraName);
+      const signature = [
+        diagnostics.cause.label,
+        diagnostics.cause.detail,
+        diagnostics.cause.tone,
+        diagnostics.selectedStreamLabel,
+      ].join("|");
+
+      if (lastSavedCauseSignatureRef.current[cameraName] === signature) {
+        continue;
+      }
+
+      lastSavedCauseSignatureRef.current[cameraName] = signature;
+      pendingEntries.push({
+        cameraName,
+        entry: {
+          at: Date.now(),
+          label: diagnostics.cause.label,
+          detail: diagnostics.cause.detail,
+          tone: diagnostics.cause.tone,
+          selectedStreamLabel: diagnostics.selectedStreamLabel,
+          playbackState: diagnostics.playbackState,
+          browserLabel: diagnostics.browserDiagnostic?.label || null,
+          browserSource: diagnostics.browserDiagnostic?.source || null,
+        },
+      });
+    }
+
+    Object.keys(lastSavedCauseSignatureRef.current).forEach((cameraName) => {
+      if (!activeCameraNames.has(cameraName)) {
+        lastSavedCauseSignatureRef.current[cameraName] = null;
+      }
+    });
+
+    if (!pendingEntries.length) {
+      return;
+    }
+
+    setDiagnosticHistoryByCamera((previous) => {
+      const next = { ...previous };
+
+      pendingEntries.forEach(({ cameraName, entry }) => {
+        next[cameraName] = [entry, ...(previous[cameraName] || [])].slice(
+          0,
+          DIAGNOSTIC_CAUSE_HISTORY_LIMIT
+        );
+      });
+
+      return next;
+    });
+  }, [streamRuntimeVersion, cameraHealthStatus, primaryStreamEnabled]);
+
   function hasStoredSessionCameras() {
     for (let i = 0; i < TOTAL_GRID_SLOTS; i++) {
       if (sessionStorage.getItem("hls-" + parseInt(i))) {
@@ -1190,64 +2873,73 @@ export default function LLLive() {
     devices,
     { startIndex = videoCount, replaceRotateList = false } = {}
   ) {
-    let maxElement = 0;
-    let count = startIndex;
-    const playedCameraNames = [];
+    await withSuppressedStreamRuntimeUpdates(async () => {
+      let maxElement = 0;
+      let count = startIndex;
+      const playedCameraNames = [];
+      let loadedInCurrentBatch = 0;
 
-    for (let device of devices) {
-      const cameraName = device?.device_name;
-      if (!cameraName || !ports.current[cameraName]) {
-        continue;
+      for (let device of devices) {
+        const cameraName = device?.device_name;
+        if (!cameraName || !ports.current[cameraName]) {
+          continue;
+        }
+
+        const videoElement = document.getElementById("hls-" + parseInt(count));
+        if (!videoElement) {
+          continue;
+        }
+
+        playedCameraNames.push(cameraName);
+        sessionStorage.setItem(
+          "hls-" + parseInt(count),
+          ports.current[cameraName] + cameraName
+        );
+        sessionStorage.setItem(
+          "id-" + parseInt(count),
+          "(" + idmap.current[cameraName] + ")"
+        );
+
+        videoElement.controls = false;
+        if (videoRotateRef.current[count]) {
+          videoRotateRef.current[count].style.transform = `rotate(${0}deg) scale(${1})`;
+        }
+        sessionStorage.setItem(count + "-angle", 0);
+        sessionStorage.setItem(count + "-scale", 1);
+
+        try {
+          destroyPlayerInstance(count);
+        } catch (e) {
+          console.log(e);
+        }
+
+        videoLoaded.current[count] = true;
+        const url = getStreamUrlForCamera(cameraName, count);
+        await createHLS(url, videoElement, count, { resetAttempts: true });
+        setTileCameraMeta(
+          count,
+          cameraName,
+          "(" + idmap.current[cameraName] + ")"
+        );
+
+        loadedInCurrentBatch += 1;
+        maxElement = Math.max(maxElement, count);
+        count = (count + 1) % TOTAL_GRID_SLOTS;
+
+        if (loadedInCurrentBatch >= BULK_STREAM_LOAD_BATCH_SIZE) {
+          loadedInCurrentBatch = 0;
+          await waitForPosterPaint();
+        }
       }
 
-      const videoElement = document.getElementById("hls-" + parseInt(count));
-      if (!videoElement) {
-        continue;
+      if (playedCameraNames.length) {
+        rotateList.current = replaceRotateList
+          ? Array.from(new Set(playedCameraNames))
+          : Array.from(new Set([...(rotateList.current || []), ...playedCameraNames]));
+        expandGridToFitMaxIndex(maxElement);
+        setVideoCount(count);
       }
-
-      playedCameraNames.push(cameraName);
-      sessionStorage.setItem(
-        "hls-" + parseInt(count),
-        ports.current[cameraName] + cameraName
-      );
-      sessionStorage.setItem(
-        "id-" + parseInt(count),
-        "(" + idmap.current[cameraName] + ")"
-      );
-
-      videoElement.controls = false;
-      if (videoRotateRef.current[count]) {
-        videoRotateRef.current[count].style.transform = `rotate(${0}deg) scale(${1})`;
-      }
-      sessionStorage.setItem(count + "-angle", 0);
-      sessionStorage.setItem(count + "-scale", 1);
-
-      try {
-        destroyPlayerInstance(count);
-      } catch (e) {
-        console.log(e);
-      }
-
-      videoLoaded.current[count] = true;
-      const url = getStreamUrlForCamera(cameraName, count);
-      await createHLS(url, videoElement, count, { resetAttempts: true });
-      setTileCameraMeta(
-        count,
-        cameraName,
-        "(" + idmap.current[cameraName] + ")"
-      );
-
-      maxElement = Math.max(maxElement, count);
-      count = (count + 1) % TOTAL_GRID_SLOTS;
-    }
-
-    if (playedCameraNames.length) {
-      rotateList.current = replaceRotateList
-        ? Array.from(new Set(playedCameraNames))
-        : Array.from(new Set([...(rotateList.current || []), ...playedCameraNames]));
-      expandGridToFitMaxIndex(maxElement);
-      setVideoCount(count);
-    }
+    });
   }
 
   function getStatusDotClass(type, value) {
@@ -1423,7 +3115,9 @@ export default function LLLive() {
 
   function getReloadContext(index) {
     const existingUrl = hlsArr.current[index]?.url;
-    const existingVideo = hlsArr.current[index]?.video;
+    const existingVideo =
+      hlsArr.current[index]?.video || getActiveTileVideoElement(index);
+    const standbyVideo = getStandbyTileVideoElement(index);
     const savedPath = stripPrimarySuffix(sessionStorage.getItem("hls-" + parseInt(index)));
     const cameraName = (
       document.getElementById("cen-" + parseInt(index))?.innerText || ""
@@ -1435,63 +3129,79 @@ export default function LLLive() {
     return {
       url: nextUrl || existingUrl || getStreamUrlFromPath(savedPath, index),
       video:
-        existingVideo || document.getElementById("hls-" + parseInt(index)),
+        existingVideo || getActiveTileVideoElement(index),
+      standbyVideo,
     };
   }
 
   function destroyPlayerInstance(index) {
-    try {
-      const player = hlsArr.current[index]?.hls;
-      if (player) {
-        player.detachMediaElement?.();
-        player.unload?.();
-        player.destroy?.();
-      }
-    } catch (e) {
-      console.log(e);
-    }
+    destroyStoredPlayerEntry(hlsArr.current[index]);
   }
 
-  async function restartStreamAtIndex(index, { resetAttempts = true } = {}) {
-    const { url, video } = getReloadContext(index);
-    if (!url || !video) {
+  async function restartStreamAtIndex(
+    index,
+    { resetAttempts = true, preserveFrame = false } = {}
+  ) {
+    const { url, video, standbyVideo } = getReloadContext(index);
+    const targetVideo = preserveFrame ? standbyVideo : video;
+    if (!url || !targetVideo) {
       return;
     }
 
-    markStreamLoading(index, url, { resetAttempts });
-    waitOrPlay.current[index] = "l";
-    checkWaitOrPlay.current[index] = Date.now();
-    videoLoaded.current[index] = true;
-    video.load();
-    await waitForPosterPaint();
-
-    destroyPlayerInstance(index);
-
-    if (hlsArr.current[index]) {
+    if (!preserveFrame) {
+      markStreamLoading(index, url, { resetAttempts });
+      destroyPlayerInstance(index);
       hlsArr.current[index] = {
         ...hlsArr.current[index],
         hls: null,
         url,
-        video,
+        video: targetVideo,
       };
+    } else {
+      streamSlotUrl.current[index] = url;
+      destroyStandbyPlayerInstance(index);
+      if (video?.style?.transform) {
+        targetVideo.style.transform = video.style.transform;
+      }
+      resetVideoElementSurface(targetVideo);
+    }
+    waitOrPlay.current[index] = preserveFrame ? "r" : "l";
+    checkWaitOrPlay.current[index] = Date.now();
+    videoLoaded.current[index] = true;
+    syncPosterToVideo(index);
+    markStreamRuntimeChanged();
+    if (!preserveFrame) {
+      targetVideo.load();
+      await waitForPosterPaint();
     }
 
-    await createHLS(url, video, index, { resetAttempts });
+    await createHLS(url, targetVideo, index, {
+      resetAttempts,
+      recovery: preserveFrame,
+    });
   }
 
   async function retryStreamAtIndex(index) {
     const currentAttempts = streamLoadAttempts.current[index] || 1;
-    const shouldShowOffline = currentAttempts >= STREAM_OFFLINE_THRESHOLD_ATTEMPT;
+    const cameraName = getTileCameraName(index);
+    const shouldShowOffline = shouldForceTileOffline(index, cameraName);
 
     streamLoadAttempts.current[index] = currentAttempts + 1;
-    waitOrPlay.current[index] = shouldShowOffline ? "o" : "l";
+    waitOrPlay.current[index] = shouldShowOffline ? "o" : "r";
+    checkWaitOrPlay.current[index] = Date.now();
+    syncPosterToVideo(index);
+    markStreamRuntimeChanged();
 
     if (shouldShowOffline) {
-      setStreamPoster(index, STREAM_POSTER_STATUS.OFFLINE);
+      forceTileOffline(index);
+      return;
     }
 
     try {
-      await restartStreamAtIndex(index, { resetAttempts: false });
+      await restartStreamAtIndex(index, {
+        resetAttempts: false,
+        preserveFrame: !shouldShowOffline,
+      });
 
       if (shouldShowOffline && waitOrPlay.current[index] !== "p") {
         setStreamPoster(index, STREAM_POSTER_STATUS.OFFLINE);
@@ -1878,30 +3588,59 @@ export default function LLLive() {
   //   });
 
   function checkwait(ev) {
-    let numid;
-    let id = ev.target.id;
-    if (id.length === 5) numid = parseInt(id[4]);
-    else if (id.length === 6) numid = id[4] + id[5];
-    else if (id.length === 7) numid = id[4] + id[5] + id[6];
+    const { index: numid, isStandby } = parseVideoEventContext(ev);
+    if (numid === null) {
+      return;
+    }
 
-    // if (waitOrPlay.current[numid] == 'r')
-    //   return
+    if (isStandby) {
+      if (waitOrPlay.current[numid] === "r") {
+        checkWaitOrPlay.current[numid] = Date.now();
+        markStreamRuntimeChanged();
+      }
+      return;
+    }
 
     waitOrPlay.current[numid] = "w";
     checkWaitOrPlay.current[numid] = Date.now();
+    syncPosterToVideo(numid);
+    markStreamRuntimeChanged();
+  }
+
+  function handleVideoElementError(ev) {
+    const { index: numid } = parseVideoEventContext(ev);
+    if (numid === null) {
+      return;
+    }
+    const mediaError = ev?.currentTarget?.error || ev?.target?.error;
+    updateStreamDiagnostic(numid, {
+      source: "html5-video",
+      label: formatBrowserMediaError(mediaError?.code),
+      detail:
+        mediaError?.message ||
+        (mediaError?.code ? `HTMLMediaElement error code ${mediaError.code}` : "Unknown video element error"),
+    });
   }
 
   function checkplay(ev) {
-    let numid;
-    let id = ev.currentTarget.id;
-    if (id.length === 5) numid = parseInt(id[4]);
-    else if (id.length === 6) numid = id[4] + id[5];
-    else if (id.length === 7) numid = id[4] + id[5] + id[6];
+    const { index: numid, isStandby } = parseVideoEventContext(ev);
+    if (numid === null) {
+      return;
+    }
+
+    if (isStandby) {
+      promoteStandbyPlayerWhenReady(numid).catch((e) => {
+        console.log(e);
+      });
+      return;
+    }
 
     waitOrPlay.current[numid] = "p";
     checkWaitOrPlay.current[numid] = Date.now();
     streamLoadAttempts.current[numid] = 0;
+    resetStreamDiagnostic(numid);
     setStreamPoster(numid, STREAM_POSTER_STATUS.IDLE);
+    markStreamRuntimeChanged();
     // console.log(hlsArr.current[numid].hls.buffered.end)
   }
 
@@ -2085,6 +3824,109 @@ export default function LLLive() {
       clearInterval(statusIntervalId);
     };
   }, [groups, refreshCameraStatuses]);
+
+  useEffect(() => {
+    if (!hasLoadedCameraStatuses) {
+      return;
+    }
+
+    for (let index = 0; index <= TOTAL_GRID_SLOTS; index += 1) {
+      const cameraName = getTileCameraName(index);
+      if (!cameraName) {
+        continue;
+      }
+
+      const status = getCameraStatus(cameraName);
+      if (status.live !== false) {
+        continue;
+      }
+
+      if (waitOrPlay.current[index] !== "o") {
+        waitOrPlay.current[index] = "o";
+        checkWaitOrPlay.current[index] = Date.now();
+        markStreamRuntimeChanged();
+      }
+
+      if (streamPosterStatus.current[index] !== STREAM_POSTER_STATUS.OFFLINE) {
+        setStreamPoster(index, STREAM_POSTER_STATUS.OFFLINE);
+      } else {
+        syncPosterToVideo(index);
+      }
+    }
+  }, [cameraBackendStatus, hasLoadedCameraStatuses]);
+
+  useEffect(() => {
+    for (let index = 0; index <= TOTAL_GRID_SLOTS; index += 1) {
+      const cameraName = getTileCameraName(index);
+      if (!cameraName) {
+        continue;
+      }
+
+      const desiredPosterStatus = getSelectedStreamDownPosterStatus(index, cameraName);
+      const currentPosterStatus = streamPosterStatus.current[index];
+      const currentWaitState = waitOrPlay.current[index];
+
+      if (desiredPosterStatus) {
+        if (desiredPosterStatus === STREAM_POSTER_STATUS.OFFLINE) {
+          const hasActivePlayer = Boolean(hlsArr.current[index]?.hls);
+          const hasStandbyPlayer = Boolean(standbyHlsArr.current[index]?.hls);
+          if (
+            currentWaitState !== "o" ||
+            currentPosterStatus !== STREAM_POSTER_STATUS.OFFLINE ||
+            hasActivePlayer ||
+            hasStandbyPlayer
+          ) {
+            forceTileOffline(index);
+          } else {
+            syncPosterToVideo(index);
+          }
+          continue;
+        }
+
+        if (currentPosterStatus !== desiredPosterStatus) {
+          setStreamPoster(index, desiredPosterStatus);
+        } else {
+          syncPosterToVideo(index);
+        }
+        continue;
+      }
+
+      if (
+        currentWaitState === "o" &&
+        currentPosterStatus === STREAM_POSTER_STATUS.OFFLINE &&
+        videoLoaded.current[index]
+      ) {
+        restartStreamAtIndex(index, {
+          resetAttempts: true,
+          preserveFrame: false,
+        }).catch((e) => {
+          console.log(e);
+        });
+        continue;
+      }
+
+      const isSelectedStreamDownPoster =
+        currentPosterStatus === STREAM_POSTER_STATUS.PRIMARY_DOWN ||
+        currentPosterStatus === STREAM_POSTER_STATUS.SECONDARY_DOWN;
+
+      if (!isSelectedStreamDownPoster) {
+        continue;
+      }
+
+      if (currentWaitState === "l") {
+        setStreamPoster(index, STREAM_POSTER_STATUS.LOADING);
+      } else if (currentWaitState === "o") {
+        setStreamPoster(index, STREAM_POSTER_STATUS.OFFLINE);
+      } else {
+        setStreamPoster(index, STREAM_POSTER_STATUS.IDLE);
+      }
+    }
+  }, [
+    cameraHealthPosterStatus,
+    cameraBackendStatus,
+    primaryStreamEnabled,
+    tileStreamOverrides,
+  ]);
 
   useEffect(() => {
     if (initialLiveAutoPlayRef.current) {
@@ -2386,13 +4228,13 @@ export default function LLLive() {
 
     // 3. Smooth Catch-up
     liveSync: true,
-    liveSyncTargetLatency: 2.0, // Aim for ~2s stable latency
-    liveSyncMaxLatency: 4.0,    // Start speeding up if we drift past 4s
-    liveSyncPlaybackRate: 1.1,  // Gentle speedup (10%) to avoid robotic audio/video glitches
+    liveSyncTargetLatency: 1.0, // Aim for ~1s stable latency
+    liveSyncMaxLatency: 2.5,    // Start speeding up if we drift past 2.5s
+    liveSyncPlaybackRate: 1.5,  // Gentle speedup (10%) to avoid robotic audio/video glitches
 
     // 4. Startup Stability
-    enableStashBuffer: true,
-    stashInitialSize: 384 * 1024, // 384KB (Standard default) - helps initial stream analysis
+    enableStashBuffer: false,
+    // stashInitialSize: 384 * 1024, // 384KB (Standard default) - helps initial stream analysis
 
     // 5. Memory & Loading
     isLive: true,
@@ -2580,7 +4422,8 @@ export default function LLLive() {
   }
 
   function removeVideo(videoC) {
-    const videoElement = document.getElementById("hls-" + parseInt(videoC));
+    const videoElement = getActiveTileVideoElement(videoC);
+    const standbyVideoElement = getStandbyTileVideoElement(videoC);
     const center = document.getElementById("cen-" + parseInt(videoC));
     const idElement = document.getElementById("id-" + parseInt(videoC));
 
@@ -2605,11 +4448,9 @@ export default function LLLive() {
         sessionStorage.setItem(videoC + "-angle", 0);
         sessionStorage.setItem(videoC + "-scale", 1);
 
-        destroyPlayerInstance(videoC);
-        if (videoElement) {
-          videoElement.removeAttribute("src");
-          videoElement.load();
-        }
+        destroyAllPlayerInstances(videoC);
+        resetVideoElementSurface(videoElement);
+        resetVideoElementSurface(standbyVideoElement);
 
         console.log("url = " + hlsArr.current[videoC].url);
         console.log("index = " + videoC);
@@ -2619,6 +4460,8 @@ export default function LLLive() {
         videoLoaded.current[videoC] = false;
         setVideoCount(videoC % 6);
         hlsArr.current[videoC] = {};
+        standbyHlsArr.current[videoC] = {};
+        resetTileVideoSlot(videoC);
         resetStreamPosterState(videoC);
         sessionremove(videoC);
       }
@@ -2896,15 +4739,11 @@ export default function LLLive() {
           return;
         }
       } else if (dragKind === "group") {
-        let maxElement = 0;
-        const id = ev.target.id;
-        // setVideoCount(parseInt(id[4]))
-        // videoCount = parseInt(id[4])
-        let count;
-        let temprotateList = [];
-        if (id.length === 5) count = parseInt(id[4]);
-        else if (id.length === 6) count = parseInt(id[4] + id[5]);
-        else if (id.length === 7) count = parseInt(id[4] + id[5] + id[6]);
+        const targetTile = resolveTileElementFromFullscreenTrigger(ev.target);
+        const count = getTileIndexFromElement(targetTile);
+        if (count === null) {
+          return;
+        }
         const groupName = ev.dataTransfer.getData("text");
         logActivity("Livestream played for group " + groupName);
         for (let group of groups) {
@@ -2927,163 +4766,10 @@ export default function LLLive() {
               return;
             }
 
-            for (let device of accessibleDevices) {
-              try {
-
-                console.log(device.device_name);
-                temprotateList.push(device.device_name);
-                sessionStorage.setItem(
-                  "hls-" + parseInt(count),
-                  ports.current[device.device_name] + device.device_name
-                );
-                sessionStorage.setItem(
-                  "id-" + parseInt(count),
-                  "(" + idmap.current[device.device_name] + ")"
-                );
-                // cameraSet.add(event.target.innerText)
-
-                if (videoLoaded.current[count]) {
-                  // if (waitOrPlay.current[count] == 'l' && (Date.now() - checkWaitOrPlay.current[count]) <= 5000) {
-                  //     console.log("returning from interval right now ")
-                  //     return
-                  // }
-                  console.log("inside" + parseInt(count));
-                  if (videoRotateRef.current[
-                    count
-                  ])
-                    videoRotateRef.current[
-                      count
-                    ].style.transform = `rotate(${0}deg) scale(${1})`;
-                  sessionStorage.setItem(count + "-angle", 0);
-                  sessionStorage.setItem(count + "-scale", 1);
-
-                  // removeVideo(videoCount)
-                  if (document.getElementById(
-                    "hls-" + parseInt(count)
-                  ))
-                    document.getElementById(
-                      "hls-" + parseInt(count)
-                    ).controls = false;
-                  const url = getStreamUrlForCamera(device.device_name, count);
-                  try {
-                    hlsArr.current[count].hls.detachMediaElement();
-                    hlsArr.current[count].hls.destroy();
-                  } catch (e) {
-                    console.log(e);
-                  }
-                  //   hlsArr.current[count].hls = new Hls(config)
-                  //   hlsArr.current[count].hls.loadSource(url)
-                  await createHLS(
-                    url,
-                    document.getElementById("hls-" + parseInt(count)),
-                    count
-                  );
-                  //   hlsArr.current[count].hls.attachMedia(document.getElementById('hls-' + parseInt(count)))
-                  // cameraSet.delete(document.getElementById('cen-' + parseInt(videoCount)).innerText)
-
-                  document.getElementById("cen-" + parseInt(count)).innerText =
-                    device.device_name;
-                  document.getElementById("id-" + parseInt(count)).innerText =
-                    "(" + idmap.current[device.device_name] + ")";
-                  // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
-                  // count = ((count + 1) % ((grid + 1) * (grid + 1)))
-
-                  // if (grid == 5) {
-                  //   count = ((count + 1) % ((grid + 1) * (grid + 1)))
-                  // }
-                  // else
-                  // count = count + 1
-                  // if (count == (grid + 1) * (grid + 1)) setGrid(grid => grid + 1)
-
-                  count = (count + 1) % 225;
-                  // if (count >= (grid + 1) * (grid + 1)) setGrid(grid => grid + 1)
-
-                  console.log(hlsArr);
-
-                  continue;
-                }
-                videoLoaded.current[count] = true;
-                // videoLoaded.current[videoCount]=true;
-                // const hls = new Hls(config)
-                console.log("count is=" + count);
-                const video = document.getElementById("hls-" + parseInt(count));
-                setTileCameraMeta(
-                  count,
-                  device.device_name,
-                  "(" + idmap.current[device.device_name] + ")"
-                );
-                console.log(
-                  "text = " +
-                  document.getElementById("cen-" + parseInt(count)).innerText
-                );
-
-                console.log("video id = " + "hls-" + parseInt(count));
-                const url = getStreamUrlForCamera(device.device_name, count);
-                await createHLS(url, video, count);
-                // setVideoCount((videoCount + 1) % ((grid + 1) * (grid + 1)))
-
-                // if (grid == 5) {
-                //   count = ((count + 1) % ((grid + 1) * (grid + 1)))
-                // }
-                // else if (count == (grid + 1) * (grid + 1)) setGrid(grid => grid + 1)
-                // count = count + 1
-                maxElement = Math.max(maxElement, count);
-                count = (count + 1) % 225;
-                // if (count >= (grid + 1) * (grid + 1)) setGrid(grid => grid + 1)
-
-                console.log(hlsArr);
-              } catch (e) {
-                console.log(e)
-              }
-              // count = ((count + 1) % ((grid + 1) * (grid + 1)))
-            }
+            await playDevicesInGrid(accessibleDevices, { startIndex: count });
             break;
           }
         }
-
-        for (let item of temprotateList) rotateList.current.push(item);
-
-        // if (maxElement > 99) setGrid(Math.max(grid, 14))
-
-        if (maxElement > 80) {
-          setGrid(Math.max(grid, 9));
-          sessionStorage.setItem("grid", Math.max(grid, 9));
-        }
-        else if (maxElement > 63) {
-          setGrid(Math.max(grid, 8));
-          sessionStorage.setItem("grid", Math.max(grid, 8));
-        }
-        else if (maxElement > 48) {
-          setGrid(Math.max(grid, 7));
-          sessionStorage.setItem("grid", Math.max(grid, 7));
-        }
-        else if (maxElement > 35) {
-          setGrid(Math.max(grid, 6));
-          sessionStorage.setItem("grid", Math.max(grid, 6));
-        }
-        else if (maxElement > 24) {
-          setGrid(Math.max(grid, 5));
-          sessionStorage.setItem("grid", Math.max(grid, 5));
-        }
-        else if (maxElement > 15) {
-          setGrid(Math.max(grid, 4));
-          sessionStorage.setItem("grid", Math.max(grid, 4));
-        }
-        else if (maxElement > 8) {
-          setGrid(Math.max(grid, 3));
-          sessionStorage.setItem("grid", Math.max(grid, 3));
-        }
-        else if (maxElement > 3) {
-          setGrid(Math.max(grid, 2));
-          sessionStorage.setItem("grid", Math.max(grid, 2));
-        }
-        else if (maxElement > 0) {
-          setGrid(Math.max(grid, 1));
-          sessionStorage.setItem("grid", Math.max(grid, 1));
-        }
-        // if ((grid + 1) * (grid + 1) <= count) setGrid(grid => grid + 1)
-
-        setVideoCount(count);
       }
     };
 
@@ -3101,86 +4787,35 @@ export default function LLLive() {
     dragKindRef.current = null;
   }
 
-  async function rotateCameras() {
-    const gridValue = getGridSlotCount(
+  function rotateCameras() {
+    if (removeGridRef.current) {
+      return;
+    }
+
+    const slotCount = getGridSlotCount(
       layoutRef.current,
       layout1Ref.current,
       layout2Ref.current,
       gridRef.current
     );
-    const pageStart = currentPageRef.current * gridValue;
-    const pageEnd = Math.min(pageStart + gridValue, TOTAL_GRID_SLOTS);
+    const populatedPages = getPopulatedGridPages(slotCount);
 
-    const allowed = new Set(cameraAccessListRef.current || []);
-
-    const basePool = (rotateList.current && rotateList.current.length)
-      ? rotateList.current
-      : (cameraList.current || []);
-
-    const pool = Array.from(new Set(basePool))
-      .filter((cam) => cam && (allowed.has(cam) || hasCameraPermission(cam)));
-
-    if (pool.length === 0) {
-      console.warn("No allowed cameras available for rotation");
+    if (!populatedPages.length) {
       return;
     }
 
-    const start = (rotateIndexRef.current || 0) % pool.length;
-    let used = 0;
+    const currentPagePosition = populatedPages.indexOf(currentPageRef.current);
+    const nextPage =
+      currentPagePosition === -1
+        ? populatedPages[0]
+        : populatedPages[(currentPagePosition + 1) % populatedPages.length];
 
-    for (let count = pageStart; count < pageEnd; count++) {
-      const el = document.getElementById("hls-" + parseInt(count));
-      if (!el) continue;
-
-      // If a tile is fullscreen, leave it unchanged.
-      if (document.fullscreenElement === el) {
-        continue;
-      }
-
-      const camName = pool[(start + used) % pool.length];
-      used++;
-
-      sessionStorage.setItem(
-        "hls-" + parseInt(count),
-        ports.current[camName] + camName
-      );
-      sessionStorage.setItem(
-        "id-" + parseInt(count),
-        "(" + idmap.current[camName] + ")"
-      );
-
-      el.controls = false;
-
-      if (videoRotateRef.current[count]) {
-        videoRotateRef.current[count].style.transform = `rotate(${0}deg) scale(${1})`;
-      }
-      sessionStorage.setItem(count + "-angle", 0);
-      sessionStorage.setItem(count + "-scale", 1);
-
-      const url = getStreamUrlForCamera(camName, count);
-
-      try {
-        if (videoLoaded.current[count] && hlsArr.current[count]?.hls) {
-          hlsArr.current[count].hls.unload();
-          hlsArr.current[count].hls.detachMediaElement();
-          hlsArr.current[count].hls.destroy();
-        }
-      } catch (e) {
-        console.log(e);
-      }
-
-      videoLoaded.current[count] = true;
-      createHLS(url, el, count);
-
-      setTileCameraMeta(
-        count,
-        camName,
-        "(" + idmap.current[camName] + ")"
-      );
-    }
-
-    // Advance by the number of tiles we actually updated so the next tick shows a new batch.
-    rotateIndexRef.current = (start + Math.max(1, used)) % pool.length;
+    currentPageRef.current = nextPage;
+    rotateIndexRef.current =
+      currentPagePosition === -1
+        ? 0
+        : (currentPagePosition + 1) % populatedPages.length;
+    setCurrentPage(nextPage);
   }
 
   function reloadAll() {
@@ -3518,18 +5153,24 @@ export default function LLLive() {
 
   async function closeCustomFullscreen() {
     const fullElement = document.getElementById("vid-div-full");
-    const fullVideoElement = document.getElementById("hls-225");
+    const fullVideoElement = getActiveTileVideoElement(225);
+    const fullStandbyVideoElement = getStandbyTileVideoElement(225);
     if (!fullElement || !fullVideoElement || !removeGrid) {
       return;
     }
 
     fullVideoElement.style.transform = `rotate(${0}deg) scale(${1})`;
 
-    destroyPlayerInstance(225);
+    destroyAllPlayerInstances(225);
     hlsArr.current[225] = {};
+    standbyHlsArr.current[225] = {};
     videoLoaded.current[225] = false;
     clearTileCameraMeta(225);
+    resetVideoElementSurface(fullVideoElement);
+    resetVideoElementSurface(fullStandbyVideoElement);
+    resetTileVideoSlot(225);
     resetStreamPosterState(225);
+    clearTileStreamOverride(225);
     setRemoveGrid(false);
 
     if (ptzActive) {
@@ -3573,7 +5214,7 @@ export default function LLLive() {
     if (e.preventDefault) e.preventDefault();
     const element = resolveTileElementFromFullscreenTrigger(e);
     const fullElement = document.getElementById("vid-div-full");
-    const fullVideoElement = document.getElementById("hls-225");
+    const fullVideoElement = getActiveTileVideoElement(225);
     if (!element || !fullElement || !fullVideoElement) {
       return;
     }
@@ -3598,6 +5239,7 @@ export default function LLLive() {
       ""
     ).trim();
     const streamPath = stripPrimarySuffix(sessionStorage.getItem("hls-" + parseInt(id)));
+    setTileStreamOverride(225, TILE_STREAM_MODE.PRIMARY);
     const url = getStreamUrlFromPath(streamPath, 225);
     const angle = sessionStorage.getItem(id + "-angle") || 0;
     const scale = sessionStorage.getItem(id + "-scale") || 1;
@@ -3617,8 +5259,10 @@ export default function LLLive() {
     currentCam.current = camName;
     setTileCameraMeta(225, camName, cameraId);
     fullVideoElement.style.transform = `rotate(${angle}deg) scale(${scale})`;
-    destroyPlayerInstance(225);
+    destroyAllPlayerInstances(225);
     hlsArr.current[225] = {};
+    standbyHlsArr.current[225] = {};
+    resetTileVideoSlot(225);
     videoLoaded.current[225] = true;
     await createHLS(url, fullVideoElement, 225, { resetAttempts: true });
     videoSource();
@@ -3831,6 +5475,10 @@ export default function LLLive() {
   //     const video =  document.getElementById('hls-0')
   //   }
   // }
+
+  const diagnosticsModalData = diagnosticsModal
+    ? getTileDiagnostics(diagnosticsModal.index, diagnosticsModalCameraName)
+    : null;
 
   return (
     <div id="lllivestream-page">
@@ -5224,6 +6872,7 @@ export default function LLLive() {
                       fullscreen(e);
                     }}
                     className={`${tileLayoutClass}${tileHasCamera ? " tile-has-camera" : ""}${removeGrid ? " hidden" : ""}${selectedIndex === i ? " selected" : ""}`}
+                    style={{ position: "relative" }}
                   >
                     <div className="live-tile-header">
                       <span className="live-tile-title-group">
@@ -5258,118 +6907,9 @@ export default function LLLive() {
                       <div className="flex items-center gap-2 min-w-0">
                         {renderCameraStatusDots(tileCameraName)}
                       </div>
-                      <div className="live-tile-toolbar">
-                        <button
-                          className="live-tile-icon-btn"
-                          onClick={() => snapshot(i)}
-                          title="Snapshot"
-                          aria-label="Snapshot"
-                        >
-                          <FontAwesomeIcon icon={faCamera} />
-                        </button>
-                        <button
-                          onClick={() => reloadVideo(i)}
-                          title="Reload stream"
-                          aria-label="Reload stream"
-                          className="live-tile-icon-btn"
-                        >
-                          <FontAwesomeIcon icon={faRefresh} />
-                        </button>
-                        {startStopRecording[i] ? (
-                          <button
-                            onClick={() => startRecording(i)}
-                            title="Start recording"
-                            aria-label="Start recording"
-                            className="live-tile-icon-btn"
-                          >
-                            <FontAwesomeIcon icon={faRecordVinyl} />
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => stopRecording(i)}
-                            title="Stop recording"
-                            aria-label="Stop recording"
-                            className="live-tile-icon-btn text-red-400"
-                          >
-                            <FontAwesomeIcon
-                              icon={faRecordVinyl}
-                              beatFade
-                            />
-                          </button>
-                        )}
-                        <button
-                          onClick={() => handleInstant(i)}
-                          title="Instant replay"
-                          aria-label="Instant replay"
-                          className="live-tile-icon-btn"
-                        >
-                          <FontAwesomeIcon icon={faBolt} />
-                        </button>
-                        <button
-                          onClick={() => videoRotate(i)}
-                          title="Rotate video"
-                          aria-label="Rotate video"
-                          className="live-tile-icon-btn"
-                        >
-                          <FontAwesomeIcon icon={faRotateRight} />
-                        </button>
-                        <button
-                          onClick={() => toggleBrowserFullscreen("vid-div-" + i)}
-                          title={
-                            browserFullscreenElementId === "vid-div-" + i
-                              ? "Exit browser fullscreen"
-                              : "Browser fullscreen"
-                          }
-                          aria-label={
-                            browserFullscreenElementId === "vid-div-" + i
-                              ? "Exit browser fullscreen"
-                              : "Browser fullscreen"
-                          }
-                          className="live-tile-icon-btn"
-                        >
-                          <FontAwesomeIcon
-                            icon={
-                              browserFullscreenElementId === "vid-div-" + i
-                                ? faCompress
-                                : faExpand
-                            }
-                          />
-                        </button>
-                      </div>
+                      {renderTileToolbar(i, tileCameraName)}
                     </div>
-                    <video playsInline
-                      onEnded={(e) => {
-                        checkwait(e);
-                      }}
-                      onWaiting={(e) => {
-                        checkwait(e);
-                      }}
-                      onPlaying={(e) => {
-                        checkplay(e);
-                      }}
-                      onStalled={(e) => {
-                        checkwait(e);
-                      }}
-                      onSuspend={(e) => {
-                        checkwait(e);
-                      }}
-                      muted
-                      onError={(e) => {
-                        e.preventDefault();
-                      }}
-                      draggable="true"
-                      onDragStart={(ev) => dragStartHandleVideo(ev)}
-                      onDragOver={(ev) => dragOverHandler(ev)}
-                      onDrop={(ev) => {
-                        dropHandler(ev);
-                      }}
-                      autoPlay
-                      id={"hls-" + i}
-                      poster={getPosterForSlot(i)}
-                      style={{ transformOrigin: "center center" }}
-                      ref={(el) => (videoRotateRef.current[i] = el)}
-                      className="vid z-10"
-                    ></video>
+                    {renderGridVideoLayers(i)}
                   </div>
                 );
               }
@@ -5420,133 +6960,245 @@ export default function LLLive() {
                 <div className="flex items-center gap-2 min-w-0">
                   {renderCameraStatusDots(getTileCameraName(225))}
                 </div>
-                <div className="live-tile-toolbar">
-                  <button
-                    className="live-tile-icon-btn"
-                    onClick={() => snapshot(225)}
-                    title="Snapshot"
-                    aria-label="Snapshot"
-                  >
-                    <FontAwesomeIcon icon={faCamera} />
-                  </button>
-                  <button
-                    onClick={() => reloadVideo(225)}
-                    title="Reload stream"
-                    aria-label="Reload stream"
-                    className="live-tile-icon-btn"
-                  >
-                    <FontAwesomeIcon icon={faRefresh} />
-                  </button>
-                  {startStopRecording[225] ? (
+                {renderTileToolbar(225, getTileCameraName(225), {
+                  fullscreen: true,
+                })}
+              </div>
+              {renderFullscreenVideoLayers()}
+            </div>
+            {diagnosticsModalData ? (
+              <div
+                className="fixed inset-0 z-[160] flex items-center justify-center bg-slate-950/30 px-4 py-6 backdrop-blur-sm"
+                onClick={closeDiagnosticsModal}
+              >
+                <div
+                  className="w-full max-w-4xl rounded-2xl border border-white/20 bg-slate-900/55 text-slate-100 shadow-2xl backdrop-blur-md"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <div className="flex items-start justify-between gap-4 border-b border-white/10 px-5 py-4">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-300">
+                        Live Diagnostics
+                      </div>
+                      <div className="mt-1 truncate text-xl font-semibold text-white">
+                        {diagnosticsModalData.cameraName}
+                      </div>
+                      <div className="mt-1 text-xs text-slate-300">
+                        Selected stream: {diagnosticsModalData.selectedStreamLabel} | Playback: {diagnosticsModalData.playbackState}
+                      </div>
+                    </div>
                     <button
-                      onClick={() => startRecording(225)}
-                      title="Start recording"
-                      aria-label="Start recording"
-                      className="live-tile-icon-btn"
+                      type="button"
+                      onClick={closeDiagnosticsModal}
+                      className="rounded-full border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
                     >
-                      <FontAwesomeIcon icon={faRecordVinyl} />
+                      Close
                     </button>
-                  ) : (
-                    <button
-                      onClick={() => stopRecording(225)}
-                      title="Stop recording"
-                      aria-label="Stop recording"
-                      className="live-tile-icon-btn text-red-400"
-                    >
-                      <FontAwesomeIcon
-                        icon={faRecordVinyl}
-                      />
-                    </button>
-                  )}
-                  <button
-                    onClick={() => handleInstant(225)}
-                    title="Instant replay"
-                    aria-label="Instant replay"
-                    className="live-tile-icon-btn"
-                  >
-                    <FontAwesomeIcon
-                      icon={faBolt}
-                    />
-                  </button>
-                  {zoomState ? (
-                    <button
-                      className="live-tile-icon-btn text-red-400"
-                      onClick={() => resetZoom()}
-                      title="Reset zoom"
-                      aria-label="Reset zoom"
-                    >
-                      <FontAwesomeIcon icon={faSearchMinus} />
-                    </button>
-                  ) : (
-                    <button
-                      id="toggle-zoom"
-                      className="live-tile-icon-btn"
-                      onClick={() => toggleZoom()}
-                      title="Enable zoom"
-                      aria-label="Enable zoom"
-                    >
-                      <FontAwesomeIcon icon={faSearchPlus} />
-                    </button>
-                  )}
-                  <button
-                    onClick={() => toggleBrowserFullscreen("vid-div-full")}
-                    title={
-                      browserFullscreenElementId === "vid-div-full"
-                        ? "Exit browser fullscreen"
-                        : "Browser fullscreen"
-                    }
-                    aria-label={
-                      browserFullscreenElementId === "vid-div-full"
-                        ? "Exit browser fullscreen"
-                        : "Browser fullscreen"
-                    }
-                    className="live-tile-icon-btn"
-                  >
-                    <FontAwesomeIcon
-                      icon={
-                        browserFullscreenElementId === "vid-div-full"
-                          ? faCompress
-                          : faExpand
-                      }
-                    />
-                  </button>
+                  </div>
+
+                  <div className="space-y-4 px-5 py-4">
+                    <div className={`rounded-xl border px-4 py-3 ${diagnosticsModalData.cause
+                      ? diagnosticsModalData.cause.tone === "rose"
+                        ? "border-rose-300/40 bg-rose-500/10"
+                        : diagnosticsModalData.cause.tone === "amber"
+                          ? "border-amber-300/40 bg-amber-500/10"
+                          : diagnosticsModalData.cause.tone === "sky"
+                            ? "border-sky-300/40 bg-sky-500/10"
+                            : "border-slate-300/30 bg-white/5"
+                      : "border-white/10 bg-white/5"
+                      }`}>
+                      <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-300">
+                        Stall Cause
+                      </div>
+                      <div className="mt-1 text-base font-semibold text-white">
+                        {diagnosticsModalData.cause?.label || "No active stall detected"}
+                      </div>
+                      <div className="mt-1 text-sm text-slate-200">
+                        {diagnosticsModalData.cause?.detail || "The tile is currently not reporting an active stall cause, but the live backend diagnostics are shown below."}
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+                      <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-4">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-300">
+                          Live Health Chart
+                        </div>
+                        <div className="mt-3 h-56">
+                          {diagnosticsModalData.healthHistory.length ? (
+                            <ResponsiveContainer width="100%" height="100%">
+                              <LineChart data={diagnosticsModalData.healthHistory}>
+                                <XAxis dataKey="label" hide />
+                                <YAxis hide yAxisId="status" domain={[0, 100]} />
+                                <YAxis hide yAxisId="latency" />
+                                <Tooltip content={<DiagnosticsHealthTooltip />} />
+                                <Line
+                                  type="monotone"
+                                  dataKey="networkValue"
+                                  yAxisId="status"
+                                  stroke="#14b8a6"
+                                  strokeWidth={2}
+                                  dot={false}
+                                  isAnimationActive={false}
+                                  connectNulls
+                                />
+                                <Line
+                                  type="monotone"
+                                  dataKey="rtsp1Value"
+                                  yAxisId="status"
+                                  stroke="#38bdf8"
+                                  strokeWidth={2}
+                                  dot={false}
+                                  isAnimationActive={false}
+                                  connectNulls
+                                />
+                                <Line
+                                  type="monotone"
+                                  dataKey="rtsp2Value"
+                                  yAxisId="status"
+                                  stroke="#a78bfa"
+                                  strokeWidth={2}
+                                  dot={false}
+                                  isAnimationActive={false}
+                                  connectNulls
+                                />
+                                <Line
+                                  type="monotone"
+                                  dataKey="latencyMs"
+                                  yAxisId="latency"
+                                  stroke="#fb923c"
+                                  strokeWidth={1.5}
+                                  dot={false}
+                                  isAnimationActive={false}
+                                  connectNulls
+                                />
+                              </LineChart>
+                            </ResponsiveContainer>
+                          ) : (
+                            <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-white/10 text-sm text-slate-300">
+                              No health samples yet for this camera.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-300">
+                            Saved Cause History
+                          </div>
+                          <span className="rounded-full border border-white/10 bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white">
+                            {diagnosticsModalData.causeHistory.length}
+                          </span>
+                        </div>
+                        <div className="mt-3 max-h-56 space-y-2 overflow-auto pr-1">
+                          {diagnosticsModalData.causeHistory.length ? (
+                            diagnosticsModalData.causeHistory.map((entry, historyIndex) => (
+                              <div
+                                key={`${entry.at}-${historyIndex}`}
+                                className="rounded-lg border border-white/10 bg-slate-950/35 px-3 py-3"
+                              >
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-semibold text-white">{entry.label}</div>
+                                    <div className="mt-1 text-[11px] text-slate-300">
+                                      {formatDiagnosticsTimestamp(entry.at)}
+                                    </div>
+                                  </div>
+                                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase ${
+                                    entry.tone === "rose"
+                                      ? "border border-rose-300/40 bg-rose-500/15 text-rose-100"
+                                      : entry.tone === "amber"
+                                        ? "border border-amber-300/40 bg-amber-500/15 text-amber-100"
+                                        : entry.tone === "sky"
+                                          ? "border border-sky-300/40 bg-sky-500/15 text-sky-100"
+                                          : "border border-slate-300/30 bg-white/10 text-slate-100"
+                                  }`}>
+                                    {entry.selectedStreamLabel}
+                                  </span>
+                                </div>
+                                <div className="mt-2 text-xs text-slate-200">{entry.detail}</div>
+                                <div className="mt-2 text-[11px] text-slate-400">
+                                  Playback: {entry.playbackState} {entry.browserLabel ? `| Browser: ${entry.browserLabel}` : ""}
+                                </div>
+                              </div>
+                            ))
+                          ) : (
+                            <div className="rounded-lg border border-dashed border-white/10 px-3 py-4 text-sm text-slate-300">
+                              Causes detected in this browser session will be saved here until refresh.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-4">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-300">
+                          Tile State
+                        </div>
+                        <div className="mt-3 grid gap-2 text-sm text-slate-100">
+                          <div>Playback state: {diagnosticsModalData.playbackState}</div>
+                          <div>Stall age: {diagnosticsModalData.stallMs > 0 ? `${Math.round(diagnosticsModalData.stallMs)} ms` : "--"}</div>
+                          <div>Browser live flag: {diagnosticsModalData.liveStatus.live === true ? "live" : diagnosticsModalData.liveStatus.live === false ? "offline" : "unknown"}</div>
+                          <div>Recording flag: {diagnosticsModalData.liveStatus.recording === true ? "recording" : diagnosticsModalData.liveStatus.recording === false ? "idle" : "unknown"}</div>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-4">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-300">
+                          Browser Diagnostics
+                        </div>
+                        <div className="mt-3 grid gap-2 text-sm text-slate-100">
+                          <div>Latest event: {diagnosticsModalData.browserDiagnostic?.label || "--"}</div>
+                          <div>Source: {diagnosticsModalData.browserDiagnostic?.source || "--"}</div>
+                          <div>At: {formatDiagnosticsTimestamp(diagnosticsModalData.browserDiagnostic?.at)}</div>
+                          <div className="break-words text-slate-200">
+                            {diagnosticsModalData.browserDiagnostic?.detail || "No recent browser/media diagnostic captured for this tile."}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 xl:grid-cols-3">
+                      <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-4">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-300">
+                          Network
+                        </div>
+                        <div className="mt-3 grid gap-2 text-sm text-slate-100">
+                          <div>Status: {diagnosticsModalData.health.networkOnline === true ? "online" : diagnosticsModalData.health.networkOnline === false ? "offline" : "unknown"}</div>
+                          <div>Checked: {formatDiagnosticsTimestamp(diagnosticsModalData.health.networkCheckedAt)}</div>
+                          <div>Probe error: {diagnosticsModalData.health.networkError || "--"}</div>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-4">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-300">
+                          RTSP 1
+                        </div>
+                        <div className="mt-3 grid gap-2 text-sm text-slate-100">
+                          <div>Status: {diagnosticsModalData.health.rtsp1Status || "unknown"}</div>
+                          <div>Last data: {formatDiagnosticsTimestamp(diagnosticsModalData.health.rtsp1LastDataAt)}</div>
+                          <div>ffmpeg error: {diagnosticsModalData.health.rtsp1LastErrorMessage || "--"}</div>
+                          <div>Release reason: {diagnosticsModalData.health.rtsp1LastReleaseReason || "--"}</div>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-4">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-300">
+                          RTSP 2
+                        </div>
+                        <div className="mt-3 grid gap-2 text-sm text-slate-100">
+                          <div>Status: {diagnosticsModalData.health.rtsp2Status || "unknown"}</div>
+                          <div>Last data: {formatDiagnosticsTimestamp(diagnosticsModalData.health.rtsp2LastDataAt)}</div>
+                          <div>ffmpeg error: {diagnosticsModalData.health.rtsp2LastErrorMessage || "--"}</div>
+                          <div>Release reason: {diagnosticsModalData.health.rtsp2LastReleaseReason || "--"}</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <video playsInline
-                onWheel={(e) => {
-                  scrollZoom(e);
-                }}
-                onClick={(e) => {
-                  if (!zoomEnabled.current)
-                    clickToMove(e);
-                }}
-                onEnded={(e) => {
-                  checkwait(e);
-                }}
-                onWaiting={(e) => {
-                  checkwait(e);
-                }}
-                onPlaying={(e) => {
-                  checkplay(e);
-                }}
-                onStalled={(e) => {
-                  checkwait(e);
-                }}
-                onSuspend={(e) => {
-                  checkwait(e);
-                }}
-                muted
-                onError={(e) => {
-                  e.preventDefault();
-                }}
-                autoPlay
-                id={"hls-225"}
-                poster={getPosterForSlot(225)}
-                className="vid-full ml-auto mr-auto z-[80]"
-                ref={bigVideo}
-                style={{ position: "relative" }}
-              ></video>
-            </div>
+            ) : null}
             <PermissionRequestModal
               open={permModalOpen}
               onClose={closePermModal}

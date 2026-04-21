@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { Link } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -10,6 +10,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import "./VidsList.css";
 import "./paginationvidslist.css";
+import "../UserRoles/Users.css";
 import { usePagination, DOTS } from "./usePagination";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { GiCctvCamera } from "react-icons/gi";
@@ -17,138 +18,21 @@ import { ToastContainer, toast } from "react-toastify"; // Import Toast componen
 import "react-toastify/dist/ReactToastify.css";
 import { logActivity } from "../logActivity";
 import { usePermission } from "../PermissionContext";
-import Mpegts from "mpegts.js";
-
-
 const formatDate = (dateString) => {
   const date = new Date(dateString);
   return date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
 };
 
-const mpegtsProbeConfig = {
-  isLive: true,
-  liveBufferLatencyChasing: true,
-  liveBufferLatencyChasingOnPaused: true,
-  liveBufferLatencyMaxLatency: 1.0,
-  liveBufferLatencyMinRemain: 0.3,
-  liveSync: true,
-  liveSyncTargetLatency: 0.3,
-  liveSyncMaxLatency: 1.0,
-  liveSyncPlaybackRate: 1.2,
-  autoCleanupSourceBuffer: true,
-  autoCleanupMaxBackwardDuration: 3,
-  autoCleanupMinBackwardDuration: 2,
+const withTrailingSlash = (value = "") => {
+  if (!value) {
+    return "";
+  }
+  return value.endsWith("/") ? value : `${value}/`;
 };
 
-function CameraActiveStatus({ deviceId, deviceName }) {
-  const wsUrl = localStorage.getItem("ws") || localStorage.getItem("api_node") || "";
-  const videoRef = useRef(null);
-  const playerRef = useRef(null);
-  const timeoutRef = useRef(null);
-  const isActiveRef = useRef(false);
-  const [status, setStatus] = useState("loading"); // loading | active | inactive
-
-  useEffect(() => {
-    isActiveRef.current = false;
-
-    if (!wsUrl || deviceId === undefined || deviceId === null || !deviceName) {
-      setStatus("inactive");
-      return;
-    }
-
-    const featureList = Mpegts.getFeatureList?.();
-    if (featureList && featureList.mseLivePlayback === false) {
-      setStatus("inactive");
-      return;
-    }
-
-    const deviceIdNum = parseInt(deviceId, 10);
-    if (Number.isNaN(deviceIdNum)) {
-      setStatus("inactive");
-      return;
-    }
-
-    const url = wsUrl + "stream" + (deviceIdNum % 5) + "/" + deviceName;
-    const videoEl = videoRef.current;
-    if (!videoEl) {
-      setStatus("inactive");
-      return;
-    }
-
-    setStatus("loading");
-
-    const onPlaying = () => {
-      isActiveRef.current = true;
-      setStatus("active");
-    };
-    const onWaitingSignal = () => {
-      // Don't flip to inactive on transient buffering; only timeout/error will.
-      if (!isActiveRef.current) setStatus("loading");
-    };
-    const onErrorSignal = () => {
-      setStatus("inactive");
-    };
-
-    videoEl.addEventListener("playing", onPlaying);
-    videoEl.addEventListener("waiting", onWaitingSignal);
-    videoEl.addEventListener("stalled", onWaitingSignal);
-    videoEl.addEventListener("error", onErrorSignal);
-
-    try {
-      const player = Mpegts.createPlayer(
-        {
-          type: "mse",
-          isLive: true,
-          url,
-          hasAudio: false,
-        },
-        mpegtsProbeConfig
-      );
-      playerRef.current = player;
-      player.attachMediaElement(videoEl);
-      player.on("error", () => {
-        setStatus("inactive");
-      });
-      player.load();
-
-      // Try to kick autoplay (muted + playsInline should allow it)
-      const playPromise = videoEl.play();
-      if (playPromise && typeof playPromise.catch === "function") {
-        playPromise.catch(() => { });
-      }
-    } catch (e) {
-      setStatus("inactive");
-    }
-
-    // If we don't get a 'playing' event quickly, consider it inactive.
-    timeoutRef.current = setTimeout(() => {
-      if (!isActiveRef.current) setStatus("inactive");
-    }, 3500);
-
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-        timeoutRef.current = null;
-      }
-
-      videoEl.removeEventListener("playing", onPlaying);
-      videoEl.removeEventListener("waiting", onWaitingSignal);
-      videoEl.removeEventListener("stalled", onWaitingSignal);
-      videoEl.removeEventListener("error", onErrorSignal);
-
-      if (playerRef.current) {
-        try {
-          playerRef.current.pause();
-          playerRef.current.unload();
-          playerRef.current.detachMediaElement();
-          playerRef.current.destroy();
-        } catch (err) {
-          // ignore cleanup errors
-        }
-        playerRef.current = null;
-      }
-    };
-  }, [wsUrl, deviceId, deviceName]);
+function CameraActiveStatus({ live }) {
+  const status =
+    live === true ? "active" : live === false ? "inactive" : "loading";
 
   return (
     <>
@@ -174,7 +58,6 @@ function CameraActiveStatus({ deviceId, deviceName }) {
         />
         {status === "active" ? "Active" : status === "inactive" ? "Inactive" : "Loading"}
       </span>
-      <video ref={videoRef} muted playsInline autoPlay style={{ display: "none" }} />
     </>
   );
 }
@@ -185,6 +68,7 @@ function VidsList() {
   const { hasPermission } = usePermission();
   const [tableData, setData] = useState([]);
   const [tableInfo, setInfo] = useState([]);
+  const [cameraStatuses, setCameraStatuses] = useState({});
 
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 8;
@@ -196,6 +80,7 @@ function VidsList() {
   // const apiUrl = "http://192.168.0.165:8000/";
 
   const apiNode = localStorage.getItem("api_node");
+  const wsUrl = localStorage.getItem("ws") || apiNode || "";
 
   const navigate = useNavigate();
   const loginUserRole = localStorage.getItem("role");
@@ -240,10 +125,87 @@ function VidsList() {
     }
   };
 
+  const refreshCameraStatuses = useCallback(async (devices) => {
+    if (!Array.isArray(devices) || !devices.length) {
+      setCameraStatuses({});
+      return;
+    }
+
+    const nextStatuses = {};
+    devices.forEach((device) => {
+      if (device?.device_name) {
+        nextStatuses[device.device_name] = { live: null };
+      }
+    });
+
+    const shardIndexes = Array.from(
+      new Set(
+        devices
+          .map((device) => Number(device?.device_id))
+          .filter((deviceId) => Number.isInteger(deviceId))
+          .map((deviceId) => deviceId % 5)
+      )
+    );
+
+    const baseUrl = withTrailingSlash(wsUrl);
+    if (!baseUrl || !shardIndexes.length) {
+      setCameraStatuses(nextStatuses);
+      return;
+    }
+
+    try {
+      const results = await Promise.allSettled(
+        shardIndexes.map((shardIndex) =>
+          axios.get(`${baseUrl}stream${shardIndex}/camera-status`)
+        )
+      );
+
+      results.forEach((result) => {
+        if (result.status !== "fulfilled") {
+          return;
+        }
+
+        const liveStatuses = Array.isArray(result.value?.data)
+          ? result.value.data
+          : [];
+
+        liveStatuses.forEach((item) => {
+          if (!item?.device_name || !(item.device_name in nextStatuses)) {
+            return;
+          }
+
+          nextStatuses[item.device_name] = {
+            live:
+              item.is_live === false ? false : item.is_live === true ? true : null,
+          };
+        });
+      });
+    } catch (error) {
+      console.error("Failed to load camera health statuses", error);
+    }
+
+    setCameraStatuses(nextStatuses);
+  }, [wsUrl]);
+
   useEffect(() => {
     getData();
     getInfo();
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== "Settings") {
+      return undefined;
+    }
+
+    refreshCameraStatuses(tableData);
+    const intervalId = setInterval(() => {
+      refreshCameraStatuses(tableData);
+    }, 15000);
+
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, [activeTab, refreshCameraStatuses, tableData]);
 
   const handleNewCam = (moduleName, activityName) => {
     if (!hasPermission(moduleName, activityName)) {
@@ -372,7 +334,9 @@ function VidsList() {
                     {/* <td>{data.password}</td> */}
                     <td>{data.ip_address}</td>
                     <td>
-                      <CameraActiveStatus deviceId={data.device_id} deviceName={data.device_name} />
+                      <CameraActiveStatus
+                        live={cameraStatuses[data.device_name]?.live}
+                      />
                     </td>
                     {/* <td>{formatDate(data.created_at)}</td> */}
                     <td>
@@ -434,7 +398,9 @@ function VidsList() {
                   <div className="user-card-item">
                     <span className="data-label">Status:</span>
                     <span className="data-label-data">
-                      <CameraActiveStatus deviceId={data.device_id} deviceName={data.device_name} />
+                      <CameraActiveStatus
+                        live={cameraStatuses[data.device_name]?.live}
+                      />
                     </span>
                   </div>
                   <div className="user-card-item">

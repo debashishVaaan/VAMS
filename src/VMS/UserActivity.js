@@ -4,6 +4,7 @@ import { FaUsersGear } from "react-icons/fa6";
 import { IoMdArrowDropdown } from "react-icons/io";
 import { usePagination, DOTS } from "../VidsMap/usePagination";
 import { usePermission } from "../PermissionContext";
+import "../UserRoles/Users.css";
 
 const UserActivity = () => {
 

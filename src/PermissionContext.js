@@ -515,7 +515,9 @@ export const PermissionProvider = ({ children }) => {
             wsRef.current.onmessage = (ev) => {
                 try {
                     const msg = JSON.parse(ev.data);
-                    console.log("Permission WS message received", msg);
+                    if (msg?.type !== "CAMERA_HEALTH_UPDATE") {
+                        console.log("Permission WS message received", msg);
+                    }
                     if (msg?.type === "PTZ_COMMAND") {
                         handlePtzCommand(msg);
                     }

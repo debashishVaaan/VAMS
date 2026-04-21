@@ -13,10 +13,9 @@ import { useEvents } from "../EventsContext";
 import { usePermission } from "../PermissionContext";
 import { clearStoredAuth } from "../auth";
 
-
 export default function AlternateNav() {
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [health, setHealth] = useState(localStorage.getItem("health"));
+  const [health] = useState(localStorage.getItem("health"));
   const { hasPageAccess, hasAnyPageAccess } = usePermission();
   const apiUrl = localStorage.getItem("api");
   const navigate = useNavigate();
@@ -31,6 +30,9 @@ export default function AlternateNav() {
   const [bellOpen, setBellOpen] = useState(false);
   const bellRef = useRef(null);
   const { events, clearEvents, removeEvent } = useEvents();
+  const [navbarTitle, setNavbarTitle] = useState(
+    () => localStorage.getItem("navbar_title") || ""
+  );
 
   useEffect(() => {
     const updateTime = () => {
@@ -119,6 +121,27 @@ export default function AlternateNav() {
   };
   useEffect(() => {
     initFlowbite();
+  }, []);
+
+  useEffect(() => {
+    const syncNavbarTitle = () => {
+      setNavbarTitle(localStorage.getItem("navbar_title") || "");
+    };
+
+    const handleStorageChange = (event) => {
+      if (!event || event.key === "navbar_title") {
+        syncNavbarTitle();
+      }
+    };
+
+    window.addEventListener("app:config-updated", syncNavbarTitle);
+    window.addEventListener("storage", handleStorageChange);
+    syncNavbarTitle();
+
+    return () => {
+      window.removeEventListener("app:config-updated", syncNavbarTitle);
+      window.removeEventListener("storage", handleStorageChange);
+    };
   }, []);
 
   const location = useLocation();
@@ -225,14 +248,16 @@ export default function AlternateNav() {
         </div>
 
         <div className="flex gap-8 items-center space-x-2">
-          <span style={{ whiteSpace: 'nowrap' }} className="navbar-title-heading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
-            <img
-              src={`${process.env.PUBLIC_URL}/National_Highways_Authority_of_India_logo.svg.png`}
-              alt="NHAI Logo"
-              className="h-6 navbar-nhai-logo w-auto mr-4"
-            />
-            Delhi - Saharanpur Package-2
-          </span>
+          {navbarTitle.trim() ? (
+            <span style={{ whiteSpace: 'nowrap' }} className="navbar-title-heading text-white font-bold text-sm sm:text-sm md:text-base lg:text-lg xl:text-2xl">
+              <img
+                src={`${process.env.PUBLIC_URL}/National_Highways_Authority_of_India_logo.svg.png`}
+                alt="NHAI Logo"
+                className="h-6 navbar-nhai-logo w-auto mr-4"
+              />
+              {navbarTitle}
+            </span>
+          ) : null}
           {/* Username and Current Time */}
 
           {/* User Icon with Dropdown */}
@@ -478,6 +503,17 @@ export default function AlternateNav() {
                               </Link>
                             </li>
                           )}
+                          {hasPageAccess("health_monitoring") && (
+                            <li>
+                              <Link
+                                onClick={() => setDrawerOpen(false)}
+                                to="/CameraHealth"
+                                className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
+                              >
+                                Camera Health
+                              </Link>
+                            </li>
+                          )}
                           {hasPageAccess("health_monitoring") && health && (
                             <li>
                               <a
@@ -487,7 +523,7 @@ export default function AlternateNav() {
                                 rel="noopener noreferrer"
                                 className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
                               >
-                                Health Monitoring
+                                External Health
                               </a>
                             </li>
                           )}

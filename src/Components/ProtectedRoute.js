@@ -4,11 +4,26 @@ import { Configuration } from "./Configuration";
 import axios from "axios";
 import { clearStoredAuth } from "../auth";
 import { normalizePageAccess } from "../pageAccess";
+import LoadingScreen from "./LoadingScreen";
 
 const ProtectedRoute = ({ children, pageKey }) => {
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [authChecked, setAuthChecked] = useState(false);
-  const [pageAllowed, setPageAllowed] = useState(true);
+  const getStoredAccessState = useCallback(() => {
+    const userToken = localStorage.getItem("user-token");
+    const hasStoredToken = Boolean(userToken && userToken !== "undefined");
+    const storedPageAccess = normalizePageAccess(
+      JSON.parse(localStorage.getItem("page_access") || "[]")
+    );
+    const hasStoredPageAccess = !pageKey || storedPageAccess.includes(pageKey);
+
+    return {
+      hasStoredToken,
+      hasStoredPageAccess,
+    };
+  }, [pageKey]);
+  const initialAccessState = getStoredAccessState();
+  const [isLoggedIn, setIsLoggedIn] = useState(initialAccessState.hasStoredToken);
+  const [authChecked, setAuthChecked] = useState(initialAccessState.hasStoredToken);
+  const [pageAllowed, setPageAllowed] = useState(initialAccessState.hasStoredPageAccess);
   const navigate = useNavigate();
   const location = useLocation();
   const [isValidLiscense, setIsValidLiscense] = useState(false);
@@ -28,6 +43,7 @@ const ProtectedRoute = ({ children, pageKey }) => {
         localStorage.setItem("platform", data.platform);
         localStorage.setItem("health", data.health);
         localStorage.setItem("api", data.api_ip_port);
+        localStorage.setItem("navbar_title", data.navbar_title || "");
         // localStorage.setItem("api", "http://192.168.0.165:8000/");
 
         // Notify same-tab listeners (storage event won't fire in same tab)
@@ -54,6 +70,7 @@ const ProtectedRoute = ({ children, pageKey }) => {
         localStorage.setItem("api_node", data.api_node);
         localStorage.setItem("ws", data.ws);
         localStorage.setItem("api", data.api_ip_port);
+        localStorage.setItem("navbar_title", data.navbar_title || "");
         console.log("response is " + data.api_ip_port);
       })
       .then(() => {
@@ -206,9 +223,12 @@ const ProtectedRoute = ({ children, pageKey }) => {
   return (
     <React.Fragment>
       {
-        // isValidLiscense?(isLoggedIn ? <Configuration.Provider value={permissions}> {props.children} </Configuration.Provider>:null):null
-        // isLoggedIn ? <Configuration.Provider value={permissions}> {props.children} </ConfigurationContext.Provider>:null
-        authChecked && isLoggedIn && pageAllowed ? (
+        !authChecked ? (
+          <LoadingScreen
+            title="Loading"
+            message="Securing the session and preparing the dashboard experience."
+          />
+        ) : authChecked && isLoggedIn && pageAllowed ? (
           <Configuration.Provider value={permissions}>
             {children}
           </Configuration.Provider>

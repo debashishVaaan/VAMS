@@ -13,6 +13,27 @@ import "./UserActivityContext.css";
 import { clearStoredAuth } from "./auth";
 
 const UserActivityContext = createContext();
+const INACTIVITY_EXCLUDED_PATH_PREFIXES = ["/live", "/replay", "/login"];
+
+function normalizePathname(pathname = "") {
+  if (!pathname) {
+    return "/";
+  }
+
+  const normalized = pathname.trim().toLowerCase();
+  if (normalized === "/") {
+    return normalized;
+  }
+
+  return normalized.replace(/\/+$/, "") || "/";
+}
+
+function isInactivityExcludedPath(pathname) {
+  const normalizedPath = normalizePathname(pathname);
+  return INACTIVITY_EXCLUDED_PATH_PREFIXES.some((prefix) => (
+    normalizedPath === prefix || normalizedPath.startsWith(`${prefix}/`)
+  ));
+}
 
 export const UserActivityProvider = ({ children }) => {
   const navigate = useNavigate();
@@ -34,8 +55,6 @@ export const UserActivityProvider = ({ children }) => {
       return () => clearInterval(interval);
     }
   }, [showWarning, timeLeft]);
-
-  const excludedPaths = ["/live", "/Replay", "/Login"];
 
   const clearTimersAndState = () => {
     if (timeout.current) {
@@ -62,7 +81,7 @@ export const UserActivityProvider = ({ children }) => {
     clearTimersAndState();
     setTimeLeft(60); // Reset countdown when warning appears
 
-    if (excludedPaths.includes(location.pathname)) {
+    if (isInactivityExcludedPath(location.pathname)) {
       return;
     }
 
@@ -77,12 +96,12 @@ export const UserActivityProvider = ({ children }) => {
 
   useEffect(() => {
     const handleUserActivity = () => {
-      if (!excludedPaths.includes(location.pathname)) {
+      if (!isInactivityExcludedPath(location.pathname)) {
         resetTimer();
       }
     };
 
-    if (!excludedPaths.includes(location.pathname)) {
+    if (!isInactivityExcludedPath(location.pathname)) {
       window.addEventListener("mousemove", handleUserActivity);
       window.addEventListener("keydown", handleUserActivity);
 
@@ -107,7 +126,7 @@ export const UserActivityProvider = ({ children }) => {
   return (
     <UserActivityContext.Provider value={{ resetTimer }}>
       {children}
-      {showWarning && !excludedPaths.includes(location.pathname) && (
+      {showWarning && !isInactivityExcludedPath(location.pathname) && (
         // <div style={popupStyle}>
         //   <p>You will be logged out in 1 minute due to inactivity. </p>
         //   {/* <button onClick={handleCloseWarning}>Stay logged in</button> */}

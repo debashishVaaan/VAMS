@@ -110,9 +110,7 @@ export default function Login() {
 
         logActivity(`Logged In`);
 
-        setTimeout(() => {
-          navigate("/");
-        }, 500);
+        navigate("/Live", { replace: true });
 
         // const userDetail = JSON.parse(response.config.data);
         // localStorage.setItem("username", userDetail.username);

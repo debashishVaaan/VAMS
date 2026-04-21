@@ -11,6 +11,7 @@ import {
   faTrash,
 } from "@fortawesome/free-solid-svg-icons";
 import Navbar from "../../Components/Navbar";
+import "../../UserRoles/Users.css";
 
 function GroupsList() {
   const [tableData, setData] = useState([]);

@@ -1,0 +1,30 @@
+<svg width="1280" height="720" viewBox="0 0 1280 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="156" y1="72" x2="1124" y2="648" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#001B22"/>
+      <stop offset="1" stop-color="#04222D"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="54" y1="38" x2="1226" y2="682" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#74F4FF" stop-opacity="0.95"/>
+      <stop offset="0.5" stop-color="#19A9C6" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#74F4FF" stop-opacity="0.95"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(640 360) rotate(90) scale(170)">
+      <stop stop-color="#67E8F9" stop-opacity="0.16"/>
+      <stop offset="0.55" stop-color="#06B6D4" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#06B6D4" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="0" y="0" width="1280" height="720" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+  </defs>
+  <rect width="1280" height="720" fill="#04131A"/>
+  <g filter="url(#soft)" opacity="0.35">
+    <rect x="64" y="48" width="1152" height="624" rx="46" stroke="#22D3EE" stroke-width="18"/>
+  </g>
+  <rect x="58" y="42" width="1164" height="636" rx="48" fill="url(#bg)" stroke="url(#rim)" stroke-width="10"/>
+  <circle cx="640" cy="360" r="168" fill="url(#glow)"/>
+  <circle cx="640" cy="360" r="120" stroke="#67E8F9" stroke-width="8"/>
+  <text x="640" y="350" text-anchor="middle" fill="#EEFCFF" font-family="Segoe UI, Arial, sans-serif" font-size="36" font-weight="500">Secondary Stream Down</text>
+  <text x="640" y="398" text-anchor="middle" fill="#A5F3FC" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="400">RTSP 2 unavailable</text>
+</svg>

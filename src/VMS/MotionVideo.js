@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import Navbar from "../Components/Navbar";
+import "../VidsMap/VidsList.css";
 
 export default function MotionVideoRefactored() {
   const [allEvents, setAllEvents] = useState([]);
