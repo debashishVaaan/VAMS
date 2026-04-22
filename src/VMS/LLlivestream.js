@@ -26,7 +26,7 @@ import {
 import {
   faBolt,
   faCamera,
-  faCircleInfo,
+  faHeart,
   faRecordVinyl,
   faRefresh,
   faTimes,
@@ -85,6 +85,13 @@ import { VscLayoutPanelLeft } from "react-icons/vsc";
 import { useEvents } from "../EventsContext";
 import PermissionRequestModal from "../Components/PermissionRequestModal";
 import { isPtzAccessEnabled } from "../pageAccess";
+import {
+  SYSTEM_HEALTH_UPDATE_TYPE,
+  createEmptySystemHealth,
+  formatBytes,
+  formatPercent,
+  normalizeSystemHealthPayload,
+} from "./CameraHealthSystemPanels";
 
 const STREAM_POSTER_STATUS = {
   IDLE: "idle",
@@ -863,6 +870,11 @@ export default function LLLive() {
   const [showVideoRotate, setShowVideoRotateModal] = useState(false);
   const [showSnap, setShowSnap] = useState(false);
   const [diagnosticsModal, setDiagnosticsModal] = useState(null);
+  const [diagnosticsSystemHealth, setDiagnosticsSystemHealth] = useState(() =>
+    createEmptySystemHealth()
+  );
+  const [diagnosticsSystemHealthLoading, setDiagnosticsSystemHealthLoading] = useState(false);
+  const [diagnosticsSystemHealthError, setDiagnosticsSystemHealthError] = useState("");
   const diagnosticsModalCameraName = diagnosticsModal
     ? (getTileCameraName(diagnosticsModal.index) || diagnosticsModal.cameraName || "").trim()
     : "";
@@ -969,6 +981,61 @@ export default function LLLive() {
       cancelled = true;
     };
   }, [api_node, diagnosticsModalCameraName]);
+
+  useEffect(() => {
+    if (!diagnosticsModal) {
+      return undefined;
+    }
+
+    if (!api_node) {
+      setDiagnosticsSystemHealthLoading(false);
+      setDiagnosticsSystemHealthError("Node API is not configured.");
+      return undefined;
+    }
+
+    let cancelled = false;
+    setDiagnosticsSystemHealthLoading(true);
+    setDiagnosticsSystemHealthError("");
+
+    axios
+      .get(api_node + "system-health")
+      .then((response) => {
+        if (cancelled) {
+          return;
+        }
+        setDiagnosticsSystemHealth(normalizeSystemHealthPayload(response?.data));
+      })
+      .catch((err) => {
+        if (cancelled) {
+          return;
+        }
+        setDiagnosticsSystemHealthError(err?.message || "Failed to load system health.");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setDiagnosticsSystemHealthLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [api_node, diagnosticsModal]);
+
+  useEffect(() => {
+    if (typeof onPermissionEvent !== "function") {
+      return undefined;
+    }
+
+    return onPermissionEvent((event) => {
+      if (event?.type !== SYSTEM_HEALTH_UPDATE_TYPE) {
+        return;
+      }
+      setDiagnosticsSystemHealth(normalizeSystemHealthPayload(event?.payload));
+      setDiagnosticsSystemHealthLoading(false);
+      setDiagnosticsSystemHealthError("");
+    });
+  }, [onPermissionEvent]);
 
 
   const requestGroupPermission = async ({ groupName, cameras, activityName = "view", durationMinutes = 5 }) => {
@@ -2451,7 +2518,7 @@ function getPlaybackStateLabel(value) {
             aria-label="Health diagnostics"
             className="live-tile-icon-btn"
           >
-            <FontAwesomeIcon icon={faCircleInfo} />
+            <FontAwesomeIcon icon={faHeart} />
           </button>
         ) : null}
         {startStopRecording[index] ? (
@@ -5379,7 +5446,8 @@ function getPlaybackStateLabel(value) {
   function scrollZoom(e) {
     if (scrollTimeout.current != null) return;
 
-    const deltaY = e.deltaY;
+    const rawDeltaY = Number(e.deltaY);
+    const deltaY = rawDeltaY < 0 ? -120 : 120;
     const myElement = document.getElementById("hls-225");
     const rect = myElement.getBoundingClientRect();
 
@@ -5408,7 +5476,7 @@ function getPlaybackStateLabel(value) {
     scrollTimeout.current = setTimeout(() => {
       clearTimeout(scrollTimeout.current);
       scrollTimeout.current = null;
-    }, 200);
+    }, 80);
   }
 
 
@@ -5479,6 +5547,38 @@ function getPlaybackStateLabel(value) {
   const diagnosticsModalData = diagnosticsModal
     ? getTileDiagnostics(diagnosticsModal.index, diagnosticsModalCameraName)
     : null;
+  const diagnosticsStorageSummary = useMemo(() => {
+    const drives = Array.isArray(diagnosticsSystemHealth?.storage?.drives)
+      ? diagnosticsSystemHealth.storage.drives
+      : [];
+    const totals = drives.reduce(
+      (acc, drive) => {
+        const totalBytes = Number(drive?.totalBytes);
+        const usedBytes = Number(drive?.usedBytes);
+        if (Number.isFinite(totalBytes) && totalBytes > 0) {
+          acc.totalBytes += totalBytes;
+        }
+        if (Number.isFinite(usedBytes) && usedBytes >= 0) {
+          acc.usedBytes += usedBytes;
+        }
+        return acc;
+      },
+      { totalBytes: 0, usedBytes: 0 }
+    );
+    const usagePct =
+      totals.totalBytes > 0 ? (totals.usedBytes / totals.totalBytes) * 100 : null;
+
+    return {
+      driveCount: drives.length,
+      totalBytes: totals.totalBytes,
+      usedBytes: totals.usedBytes,
+      usagePct,
+    };
+  }, [diagnosticsSystemHealth]);
+  const hasEnabledAlarms = useMemo(
+    () => Array.isArray(alarmsState) && alarmsState.some((alarm) => alarm && alarm.enabled),
+    [alarmsState]
+  );
 
   return (
     <div id="lllivestream-page">
@@ -5789,7 +5889,7 @@ function getPlaybackStateLabel(value) {
             <button
               id="dropdownNavbarLinkR"
               data-dropdown-toggle="dropdownNavbarrotate"
-              className="mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+              className={`mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 hover:bg-blue-700 focus:outline-none focus:ring-blue-800 ${rotate > 0 ? "bg-blue-700" : "bg-gray-600"}`}
               onClick={(() => setSmallRotate(!smallRotate))}
             >
               Rotate
@@ -5954,7 +6054,7 @@ function getPlaybackStateLabel(value) {
             </button> */}
             <button
               onClick={() => setShowAlarmModal(true)}
-              className="mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-indigo-800"
+              className={`mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 hover:bg-blue-700 focus:outline-none focus:ring-blue-800 ${hasEnabledAlarms ? "bg-blue-700" : "bg-gray-600"}`}
               type="button"
             >
               Alarms <FontAwesomeIcon className="ml-1" icon={faBell} />
@@ -6010,7 +6110,7 @@ function getPlaybackStateLabel(value) {
           <button
             id="dropdownNavbarLinkR"
             data-dropdown-toggle="dropdownNavbarrotate"
-            className="mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+            className={`mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 hover:bg-blue-700 focus:outline-none focus:ring-blue-800 ${rotate > 0 ? "bg-blue-700" : "bg-gray-600"}`}
           >
             Rotate
             <FontAwesomeIcon className="ml-2 fa-flip-horizontal" icon={faClockRotateLeft} />
@@ -6080,7 +6180,7 @@ function getPlaybackStateLabel(value) {
           </button>
           <button
             onClick={() => setShowAlarmModal(true)}
-            className="mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-indigo-800"
+            className={`mt-1.5 mb-1.5 ml-2 text-white focus:ring-4 rounded-md text-xs px-2.5 py-1.5 mr-2 hover:bg-blue-700 focus:outline-none focus:ring-blue-800 ${hasEnabledAlarms ? "bg-blue-700" : "bg-gray-600"}`}
             type="button"
           >
             Alarms <FontAwesomeIcon className="ml-1" icon={faBell} />
@@ -7156,6 +7256,43 @@ function getPlaybackStateLabel(value) {
                             {diagnosticsModalData.browserDiagnostic?.detail || "No recent browser/media diagnostic captured for this tile."}
                           </div>
                         </div>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-4">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-300">
+                          Server CPU
+                        </div>
+                        <div className="mt-3 grid gap-2 text-sm text-slate-100">
+                          <div>CPU usage: {formatPercent(diagnosticsSystemHealth?.cpu?.usagePct)}</div>
+                          <div>RAM usage: {formatPercent(diagnosticsSystemHealth?.memory?.usagePct)}</div>
+                          <div>Cores: {Array.isArray(diagnosticsSystemHealth?.cpu?.perCore) ? diagnosticsSystemHealth.cpu.perCore.length : 0}</div>
+                          <div>Host: {diagnosticsSystemHealth?.host || "--"}</div>
+                          <div>Updated: {formatDiagnosticsTimestamp(diagnosticsSystemHealth?.cpu?.updatedAt || diagnosticsSystemHealth?.memory?.updatedAt)}</div>
+                        </div>
+                        {diagnosticsSystemHealthLoading ? (
+                          <div className="mt-2 text-xs text-slate-300">Loading system health...</div>
+                        ) : null}
+                        {diagnosticsSystemHealthError ? (
+                          <div className="mt-2 text-xs text-rose-300">{diagnosticsSystemHealthError}</div>
+                        ) : null}
+                      </div>
+
+                      <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-4">
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-300">
+                          Server Storage
+                        </div>
+                        <div className="mt-3 grid gap-2 text-sm text-slate-100">
+                          <div>Drives: {diagnosticsStorageSummary.driveCount}</div>
+                          <div>Usage: {formatPercent(diagnosticsStorageSummary.usagePct)}</div>
+                          <div>Used: {formatBytes(diagnosticsStorageSummary.usedBytes)}</div>
+                          <div>Total: {formatBytes(diagnosticsStorageSummary.totalBytes)}</div>
+                          <div>Updated: {formatDiagnosticsTimestamp(diagnosticsSystemHealth?.storage?.updatedAt)}</div>
+                        </div>
+                        {diagnosticsSystemHealth?.storage?.error ? (
+                          <div className="mt-2 text-xs text-rose-300">{diagnosticsSystemHealth.storage.error}</div>
+                        ) : null}
                       </div>
                     </div>
 

@@ -1,14 +1,9 @@
 /* ///.................. CSS FILE BELOW    live stream and replay and FINALLLL CSS ............................................................. */
 
 
-html,
-body,
-#root,
 #map-container {
-    height: 100%;
     margin: 0;
     padding: 0;
-    overflow: hidden;
     position: relative;
     z-index: 0;
 }
@@ -24,7 +19,6 @@ body,
 }
 
 #map-container {
-    position: relative;
     display: flex;
     flex-direction: column;
     height: calc(100vh - 76px);

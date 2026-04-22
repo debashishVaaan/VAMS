@@ -215,9 +215,11 @@ export default function Replay() {
     }
   }
 
-  function dragStartHandle(ev) {
-    const dd = ev.target.getElementsByTagName("span");
-    ev.dataTransfer.setData("text", dd[0].innerText);
+  function dragStartHandle(ev, camera) {
+    if (!camera) return;
+    ev.dataTransfer.setData("text/plain", camera);
+    ev.dataTransfer.setData("text", camera);
+    ev.dataTransfer.effectAllowed = "move";
   }
 
   function dragOverHandler(ev) {
@@ -225,9 +227,16 @@ export default function Replay() {
   }
 
   function dropHandler(ev) {
-    const camera = ev.dataTransfer.getData("text");
-    const id = ev.target.id;
-    const id_number = parseInt(id[id.length - 1]) - 1;
+    ev.preventDefault();
+    const camera = (ev.dataTransfer.getData("text/plain") || ev.dataTransfer.getData("text") || "").trim();
+    if (!camera) return;
+
+    const dropId = (ev.currentTarget?.id || ev.target?.id || "").toString();
+    const match = dropId.match(/hls-(\d+)/);
+    if (!match) return;
+    const id_number = parseInt(match[1], 10) - 1;
+    if (Number.isNaN(id_number) || id_number < 0) return;
+
     // Check camera-specific permission for view before proceeding
     ensureCameraPermission(camera, "view", () => {
       setCameraName(camera);
@@ -1571,7 +1580,7 @@ export default function Replay() {
               return (
                 <li draggable="true" onDragStart={(ev) => {
                   ensureCameraPermission(camera, "view", () => {
-                    dragStartHandle(ev)
+                    dragStartHandle(ev, camera)
                   });
                 }
                 } style={{ opacity: hasAccess ? 1 : 0.5 }}>

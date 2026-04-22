@@ -207,7 +207,7 @@ export default function AlternateNav() {
 
 
 
-      <div className="flex items-center justify-between px-4 py-2 bg-gray-900 h-12 z-50">
+      <div className="sticky top-0 z-[100] flex items-center justify-between px-4 py-2 bg-gray-900 h-12">
         {/* Left side (Menu Icon and Logo) */}
         <div className="flex items-center">
           {/* Sidebar Icon */}
@@ -403,7 +403,7 @@ export default function AlternateNav() {
       {/* {drawerOpen && ( */}
       <div div
         ref={sidebarRef}
-        className={`navbox absolute left-0 top-0 h-full bg-gray-900 shadow-lg z-[99] overflow-hidden 
+        className={`navbox fixed left-0 top-0 h-full bg-gray-900 shadow-lg z-[120] overflow-hidden 
     transition-transform duration-500 ${drawerOpen ? "translate-x-0" : "-translate-x-full"
           }`
         }
@@ -510,7 +510,7 @@ export default function AlternateNav() {
                                 to="/CameraHealth"
                                 className="block px-4 p-2 hover:bg-gray-900 hover:text-white"
                               >
-                                Camera Health
+                                Health
                               </Link>
                             </li>
                           )}

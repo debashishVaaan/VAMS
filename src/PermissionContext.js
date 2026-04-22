@@ -109,19 +109,21 @@ export const PermissionProvider = ({ children }) => {
     // Check if user has permission for a specific camera and activity
     // activityType: 'view', 'ptz', 'export' etc.
     const hasCameraPermission = useCallback((cameraName, activityType = "view") => {
+        const role = normalizeRole(localStorage.getItem("role"));
+        if (role === "admin") return true;
+
         if (!cameraName) return false;
         const camName = cameraName.toString().trim();
 
-        const role = normalizeRole(localStorage.getItem("role"));
         const pageAccessList = getPageAccess();
 
-        if (activityType === "ptz" && role !== "admin" && !isPtzAccessEnabled(pageAccessList)) {
+        if (activityType === "ptz" && !isPtzAccessEnabled(pageAccessList)) {
             return false;
         }
 
         // Check permanent camera access list first
         const cameraAccessList = getCameraAccess();
-        if (cameraAccessList.includes(camName) || role === "admin") {
+        if (cameraAccessList.includes(camName)) {
             return true;
         }
 
