@@ -1502,18 +1502,6 @@ img {
   flex-wrap: wrap;
 }
 
-.vms-live-tile .live-tile-reconnecting-label {
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  padding: 0 8px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #bfdbfe;
-}
-
 .vms-live-tile .live-tile-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -2417,6 +2405,118 @@ border-top-left-radius: 0; */
 .liveSideBar {
   height: calc(100vh - 76px);
   top: 48px;
+}
+
+.ll-sidepanel {
+  background: rgba(15, 23, 36, 0.96);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+}
+
+.ll-sidepanel-header {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  padding-bottom: 10px;
+}
+
+.ll-sidepanel-title {
+  color: rgba(255, 255, 255, 0.92);
+  letter-spacing: 0.2px;
+}
+
+.ll-sidepanel-close {
+  color: rgba(255, 255, 255, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.ll-sidepanel-close:hover {
+  color: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.ll-sidepanel-tabbar {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ll-sidepanel-tab {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.08);
+  transition: background 0.15s ease, color 0.15s ease, transform 0.08s ease;
+}
+
+.ll-sidepanel-tab:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.96);
+}
+
+.ll-sidepanel-tab.is-active {
+  background: rgba(59, 130, 246, 0.24);
+  border-color: rgba(59, 130, 246, 0.42);
+  color: rgba(255, 255, 255, 0.98);
+}
+
+.ll-sidepanel-content {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ll-sidepanel-content::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+.ll-sidepanel-content > h3 {
+  color: rgba(255, 255, 255, 0.78) !important;
+  text-transform: uppercase;
+  font-size: 11px !important;
+  letter-spacing: 0.08em;
+  margin-bottom: 2px !important;
+}
+
+.ll-sidepanel-content > div {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.ll-sidepanel .ll-sidepanel-content label {
+  color: rgba(255, 255, 255, 0.86) !important;
+}
+
+.ll-sidepanel .ll-sidepanel-content input[type="text"],
+.ll-sidepanel .ll-sidepanel-content input[type="number"],
+.ll-sidepanel .ll-sidepanel-content select {
+  background: rgba(15, 23, 36, 0.85) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+}
+
+.ll-sidepanel .ll-sidepanel-content select option {
+  background: #0f1724;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.ll-sidepanel .ll-sidepanel-content input[type="range"] {
+  accent-color: #3b82f6;
+}
+
+.ll-sidepanel .ll-sidepanel-content button {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+}
+
+.ll-sidepanel .ll-sidepanel-content button:hover {
+  background: rgba(255, 255, 255, 0.14) !important;
+}
+
+.ll-sidepanel .ll-sidepanel-content p {
+  color: rgba(148, 163, 184, 0.95) !important;
 }
 
 @media (min-width:1536px) {

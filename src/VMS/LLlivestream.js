@@ -122,6 +122,10 @@ const VIDEO_FRAME_READY_POLL_MS = 75;
 const BULK_STREAM_LOAD_BATCH_SIZE = 3;
 const LIVE_EDGE_CATCHUP_THRESHOLD_S = 2.0;
 const LIVE_EDGE_CATCHUP_BACKOFF_S = 0.35;
+const FRAME_PROGRESS_STALL_MS = 7500;
+const FRAME_PROGRESS_TIME_EPSILON_S = 0.03;
+const STREAM_ERROR_RECOVERY_DELAY_MS = 600;
+const STREAM_RECOVERY_COOLDOWN_MS = STREAM_RETRY_INTERVAL_MS * 2;
 const EMPTY_CAMERA_STATUS = Object.freeze({ live: null, recording: null });
 const EMPTY_CAMERA_HEALTH_STATUS = Object.freeze({
   networkOnline: null,
@@ -129,6 +133,55 @@ const EMPTY_CAMERA_HEALTH_STATUS = Object.freeze({
   rtsp2Status: "unknown",
 });
 const PRIMARY_STREAM_STORAGE_KEY = "lllivestream-primary_stream_enabled";
+
+(() => {
+  const logging = Mpegts?.LoggingControl;
+  if (!logging) {
+    return;
+  }
+
+  try {
+    if (typeof logging.getConfig === "function" && typeof logging.applyConfig === "function") {
+      const current = logging.getConfig() || {};
+      logging.applyConfig({
+        ...current,
+        enableVerbose: false,
+        enableDebug: false,
+        enableInfo: false,
+        enableWarn: false,
+        enableError: false,
+      });
+    }
+  } catch (_) {
+    // ignore logging-control configuration failures
+  }
+
+  try {
+    if (logging.emitter && typeof logging.emitter.setMaxListeners === "function") {
+      logging.emitter.setMaxListeners(0);
+    }
+  } catch (_) {
+    // ignore logging-control configuration failures
+  }
+
+  try {
+    if (typeof logging.disableAll === "function") {
+      logging.disableAll();
+    }
+  } catch (_) {
+    // ignore logging-control configuration failures
+  }
+
+  try {
+    if (Object.prototype.hasOwnProperty.call(logging, "enableVerbose")) logging.enableVerbose = false;
+    if (Object.prototype.hasOwnProperty.call(logging, "enableDebug")) logging.enableDebug = false;
+    if (Object.prototype.hasOwnProperty.call(logging, "enableInfo")) logging.enableInfo = false;
+    if (Object.prototype.hasOwnProperty.call(logging, "enableWarn")) logging.enableWarn = false;
+    if (Object.prototype.hasOwnProperty.call(logging, "enableError")) logging.enableError = false;
+  } catch (_) {
+    // ignore logging-control configuration failures
+  }
+})();
 
 function toFiniteNumber(value) {
   const parsed = Number(value);
@@ -455,7 +508,7 @@ export default function LLLive() {
   const ensureCameraPermission = (cameraName, activityType, action) => {
     try {
       if (hasCameraPermission(cameraName, activityType)) {
-        console.log("Camera permission granted for", cameraName, activityType);
+        // console.log("Camera permission granted for", cameraName, activityType);
         action && action();
         return;
       }
@@ -556,7 +609,7 @@ export default function LLLive() {
 
     if (typeof isPtzLockedForUser === "function") {
       const status = isPtzLockedForUser(cameraName);
-      console.log("PTZ lock status from context for", cameraName, status);
+      // console.log("PTZ lock status from context for", cameraName, status);
       if (status) return status;
     }
 
@@ -676,6 +729,7 @@ export default function LLLive() {
   const [smallRotate, setSmallRotate] = useState(false);
   const [smallGrid, setSmallGrid] = useState(false);
   const [desktopGridOpen, setDesktopGridOpen] = useState(false);
+  const [desktopRotateOpen, setDesktopRotateOpen] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
 
@@ -700,6 +754,7 @@ export default function LLLive() {
     if (removeGrid) {
       setSmallGrid(false);
       setDesktopGridOpen(false);
+      setDesktopRotateOpen(false);
     }
   }, [removeGrid]);
 
@@ -1044,7 +1099,7 @@ export default function LLLive() {
       toast.warn(message);
       return { granted: false, message };
     }
-    console.log("Requesting group permission for", groupName, cameras, activityName, durationMinutes);
+    // console.log("Requesting group permission for", groupName, cameras, activityName, durationMinutes);
     try {
       const resp = await axios.post(`${api_node}permission_group_request`, {
         groupName,
@@ -1108,12 +1163,12 @@ export default function LLLive() {
   const handleSaveAlarmSettings = (updated) => {
     setAlarmsState(updated);
     try { localStorage.setItem("alarms", JSON.stringify(updated)); } catch (e) { }
-    console.log("Alarm settings saved:", updated);
+    // console.log("Alarm settings saved:", updated);
   };
 
   const handleArchiveLogs = (ids) => {
     setLogsState(prev => prev.filter(l => !ids.includes(l.id)));
-    console.log("Archived logs:", ids);
+    // console.log("Archived logs:", ids);
   };
   const [brightness, setBrightness] = useState(0);
   const [contrast, setContrast] = useState(0);
@@ -1150,6 +1205,13 @@ export default function LLLive() {
   );
   const streamLoadAttempts = useRef([]);
   const streamSlotUrl = useRef([]);
+  const frameLatchedRef = useRef(new Array(226).fill(false));
+  const streamProgressRef = useRef(new Array(226).fill(null));
+  const streamRecoveryTimeoutRef = useRef(new Array(226).fill(null));
+  const streamRecoveryInFlightRef = useRef(new Array(226).fill(false));
+  const streamRecoveryCooldownUntilRef = useRef(new Array(226).fill(0));
+  const streamRecoveryReasonRef = useRef(new Array(226).fill(null));
+  const previousCameraLiveStatusRef = useRef({});
   // const [showModal, setShowModal] = useState(false)
   // const [hlsArr, setHlsArr] = useState([{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}]);
   const [startStopRecording, setStartStopRecording] = useState(new Array(226).fill(true));
@@ -1474,6 +1536,142 @@ export default function LLLive() {
     return false;
   }
 
+  function getNormalizedTileIndex(index) {
+    const normalizedIndex = parseInt(index, 10);
+    if (
+      !Number.isInteger(normalizedIndex) ||
+      normalizedIndex < 0 ||
+      normalizedIndex > TOTAL_GRID_SLOTS
+    ) {
+      return null;
+    }
+
+    return normalizedIndex;
+  }
+
+  function resetStreamProgress(index) {
+    const normalizedIndex = getNormalizedTileIndex(index);
+    if (normalizedIndex === null) {
+      return;
+    }
+
+    streamProgressRef.current[normalizedIndex] = null;
+  }
+
+  function recordStreamProgressBaseline(
+    index,
+    videoElement = getActiveTileVideoElement(index),
+    now = Date.now()
+  ) {
+    const normalizedIndex = getNormalizedTileIndex(index);
+    if (normalizedIndex === null || !videoElement) {
+      return;
+    }
+
+    streamProgressRef.current[normalizedIndex] = {
+      videoElement,
+      currentTime: Number(videoElement.currentTime) || 0,
+      frameCount: getDecodedFrameCount(videoElement),
+      lastProgressAt: now,
+      lastCheckedAt: now,
+    };
+  }
+
+  function clearScheduledStreamRecovery(index) {
+    const normalizedIndex = getNormalizedTileIndex(index);
+    if (normalizedIndex === null) {
+      return;
+    }
+
+    if (streamRecoveryTimeoutRef.current[normalizedIndex]) {
+      clearTimeout(streamRecoveryTimeoutRef.current[normalizedIndex]);
+      streamRecoveryTimeoutRef.current[normalizedIndex] = null;
+    }
+    streamRecoveryReasonRef.current[normalizedIndex] = null;
+  }
+
+  function clearStreamRecoveryState(index) {
+    const normalizedIndex = getNormalizedTileIndex(index);
+    if (normalizedIndex === null) {
+      return;
+    }
+
+    clearScheduledStreamRecovery(normalizedIndex);
+    streamRecoveryInFlightRef.current[normalizedIndex] = false;
+    streamRecoveryCooldownUntilRef.current[normalizedIndex] = 0;
+    streamRecoveryReasonRef.current[normalizedIndex] = null;
+    resetStreamProgress(normalizedIndex);
+  }
+
+  function isStreamRecoveryBusy(index, now = Date.now()) {
+    const normalizedIndex = getNormalizedTileIndex(index);
+    if (normalizedIndex === null) {
+      return true;
+    }
+
+    return (
+      Boolean(streamRecoveryTimeoutRef.current[normalizedIndex]) ||
+      Boolean(streamRecoveryInFlightRef.current[normalizedIndex]) ||
+      now < (streamRecoveryCooldownUntilRef.current[normalizedIndex] || 0)
+    );
+  }
+
+  function checkStreamFrameProgress(index, now = Date.now()) {
+    const normalizedIndex = getNormalizedTileIndex(index);
+    if (normalizedIndex === null) {
+      return { stalled: false, stallMs: 0 };
+    }
+
+    const videoElement = getActiveTileVideoElement(normalizedIndex);
+    if (!videoElement) {
+      resetStreamProgress(normalizedIndex);
+      return { stalled: false, stallMs: 0 };
+    }
+
+    const currentTime = Number(videoElement.currentTime) || 0;
+    const frameCount = getDecodedFrameCount(videoElement);
+    const previous = streamProgressRef.current[normalizedIndex];
+    if (!previous || previous.videoElement !== videoElement) {
+      recordStreamProgressBaseline(normalizedIndex, videoElement, now);
+      return { stalled: false, stallMs: 0 };
+    }
+
+    const timeAdvanced =
+      currentTime > previous.currentTime + FRAME_PROGRESS_TIME_EPSILON_S;
+    const frameAdvanced = frameCount > previous.frameCount;
+    if (timeAdvanced || frameAdvanced) {
+      streamProgressRef.current[normalizedIndex] = {
+        ...previous,
+        currentTime,
+        frameCount,
+        lastProgressAt: now,
+        lastCheckedAt: now,
+      };
+      return { stalled: false, stallMs: 0 };
+    }
+
+    if (
+      waitOrPlay.current[normalizedIndex] !== "p" ||
+      !isVideoSurfaceReady(videoElement, { requireAdvance: false })
+    ) {
+      recordStreamProgressBaseline(normalizedIndex, videoElement, now);
+      return { stalled: false, stallMs: 0 };
+    }
+
+    const stallMs = now - (previous.lastProgressAt || now);
+    streamProgressRef.current[normalizedIndex] = {
+      ...previous,
+      currentTime,
+      frameCount,
+      lastCheckedAt: now,
+    };
+
+    return {
+      stalled: stallMs >= FRAME_PROGRESS_STALL_MS,
+      stallMs,
+    };
+  }
+
   function resolvePosterForSlot(
     index,
     slot,
@@ -1492,6 +1690,10 @@ export default function LLLive() {
 
     if (status === STREAM_POSTER_STATUS.OFFLINE) {
       return offlinePoster;
+    }
+
+    if (shouldKeepLastFrameVisible(index, { hasCameraAssigned })) {
+      return TRANSPARENT_POSTER;
     }
 
     if (status === STREAM_POSTER_STATUS.PRIMARY_DOWN) {
@@ -1615,6 +1817,48 @@ function getPlaybackStateLabel(value) {
     setStreamRuntimeVersion((value) => value + 1);
   }
 
+  function hasLatchedFrame(index) {
+    const normalizedIndex = parseInt(index, 10);
+    if (
+      !Number.isInteger(normalizedIndex) ||
+      normalizedIndex < 0 ||
+      normalizedIndex > TOTAL_GRID_SLOTS
+    ) {
+      return false;
+    }
+    return Boolean(frameLatchedRef.current[normalizedIndex]);
+  }
+
+  function setLatchedFrame(index, value) {
+    const normalizedIndex = parseInt(index, 10);
+    if (
+      !Number.isInteger(normalizedIndex) ||
+      normalizedIndex < 0 ||
+      normalizedIndex > TOTAL_GRID_SLOTS
+    ) {
+      return;
+    }
+    frameLatchedRef.current[normalizedIndex] = Boolean(value);
+  }
+
+  function shouldKeepLastFrameVisible(index, { hasCameraAssigned = null } = {}) {
+    const normalizedIndex = parseInt(index, 10);
+    if (
+      !Number.isInteger(normalizedIndex) ||
+      normalizedIndex < 0 ||
+      normalizedIndex > TOTAL_GRID_SLOTS
+    ) {
+      return false;
+    }
+
+    const hasCamera =
+      typeof hasCameraAssigned === "boolean"
+        ? hasCameraAssigned
+        : Boolean((getTileCameraName(normalizedIndex) || "").trim());
+
+    return hasCamera && hasLatchedFrame(normalizedIndex);
+  }
+
   async function withSuppressedStreamRuntimeUpdates(task) {
     suppressStreamRuntimeVersionRef.current += 1;
     try {
@@ -1636,17 +1880,29 @@ function getPlaybackStateLabel(value) {
 
   function markStreamLoading(index, streamUrl, { resetAttempts = false } = {}) {
     const isSameStream = streamSlotUrl.current[index] === streamUrl;
+    const selectedDownPosterStatus = getSelectedStreamDownPosterStatus(
+      index,
+      getTileCameraName(index)
+    );
     if (resetAttempts || !isSameStream || !streamLoadAttempts.current[index]) {
       streamLoadAttempts.current[index] = 1;
     }
+    setLatchedFrame(index, false);
+    clearScheduledStreamRecovery(index);
+    resetStreamProgress(index);
     streamSlotUrl.current[index] = streamUrl;
     resetStreamDiagnostic(index);
-    setStreamPoster(index, STREAM_POSTER_STATUS.LOADING);
+    setStreamPoster(
+      index,
+      selectedDownPosterStatus || STREAM_POSTER_STATUS.LOADING
+    );
   }
 
   function resetStreamPosterState(index) {
     streamLoadAttempts.current[index] = 0;
     streamSlotUrl.current[index] = null;
+    clearStreamRecoveryState(index);
+    setLatchedFrame(index, false);
     resetStreamDiagnostic(index);
     setStreamPoster(index, STREAM_POSTER_STATUS.IDLE);
   }
@@ -1784,13 +2040,30 @@ function getPlaybackStateLabel(value) {
   }
 
   function forceTileOffline(index) {
+    clearScheduledStreamRecovery(index);
+    resetStreamProgress(index);
     clearActivePlayerInstance(index);
     destroyStandbyPlayerInstance(index);
     resetVideoElementSurface(getActiveTileVideoElement(index));
     resetStandbyVideoSurface(index);
+    setLatchedFrame(index, false);
     waitOrPlay.current[index] = "o";
     checkWaitOrPlay.current[index] = Date.now();
     setStreamPoster(index, STREAM_POSTER_STATUS.OFFLINE);
+    markStreamRuntimeChanged();
+  }
+
+  function forceTileSelectedStreamDown(index, posterStatus) {
+    clearScheduledStreamRecovery(index);
+    resetStreamProgress(index);
+    clearActivePlayerInstance(index);
+    destroyStandbyPlayerInstance(index);
+    setLatchedFrame(index, false);
+    waitOrPlay.current[index] = "o";
+    checkWaitOrPlay.current[index] = Date.now();
+    setStreamPoster(index, posterStatus);
+    resetVideoElementSurface(getActiveTileVideoElement(index));
+    resetStandbyVideoSurface(index);
     markStreamRuntimeChanged();
   }
 
@@ -2012,9 +2285,11 @@ function getPlaybackStateLabel(value) {
       return;
     }
 
+    setLatchedFrame(index, true);
     waitOrPlay.current[index] = "p";
     checkWaitOrPlay.current[index] = Date.now();
     streamLoadAttempts.current[index] = 0;
+    recordStreamProgressBaseline(index, getActiveTileVideoElement(index));
     resetStreamDiagnostic(index);
     setStreamPoster(index, STREAM_POSTER_STATUS.IDLE);
     markStreamRuntimeChanged();
@@ -2099,15 +2374,21 @@ function getPlaybackStateLabel(value) {
   // function handleAddGroup() {
   //   setShowModal(true)
   // }
-  function handlePlayerError(error) {
-    if (error.type === Mpegts.ErrorTypes.NETWORK_ERROR) {
-      console.warn("Network error detected. Attempting to reconnect...");
+  function handlePlayerError(error, index = null) {
+    const recoveryReason = error?.type || "player error";
+    if (index !== null) {
+      scheduleStreamRecovery(index, recoveryReason, {
+        delayMs: STREAM_ERROR_RECOVERY_DELAY_MS,
+        useRetry: true,
+      });
+      return;
+    }
+
+    if (error?.type === Mpegts.ErrorTypes.NETWORK_ERROR) {
       // reconnectToStream(url, vid, index);
-    } else if (error.type === Mpegts.ErrorTypes.MEDIA_ERROR) {
-      console.warn("Media error detected. Attempting to recover...");
+    } else if (error?.type === Mpegts.ErrorTypes.MEDIA_ERROR) {
       // reconnectToStream(url, vid, index);
     } else {
-      console.error("Unhandled error:", error);
       alert("An error occurred while streaming. Please refresh or try again later.");
     }
   }
@@ -2138,7 +2419,7 @@ function getPlaybackStateLabel(value) {
       targetVideo.controls = false;
       var player = Mpegts.createPlayer(
         {
-          type: "mse", // could also be mpegts, m2ts, flv, mse
+          type: "mpegts", // could also be mpegts, m2ts, flv, mse
           isLive: true,
           // url: 'http://192.168.10.88:3001/cam9'
           url: url,
@@ -2149,11 +2430,15 @@ function getPlaybackStateLabel(value) {
       );
       player.attachMediaElement(targetVideo);
       player.on("error", (err) => {
-        console.log("error", err);
+        // console.log("error", err);
         updateStreamDiagnostic(i, {
           source: "player",
           label: "player error",
           detail: normalizeDiagnosticDetail(err),
+        });
+        scheduleStreamRecovery(i, "player error", {
+          delayMs: STREAM_ERROR_RECOVERY_DELAY_MS,
+          useRetry: true,
         });
       });
       player.load();
@@ -2169,7 +2454,7 @@ function getPlaybackStateLabel(value) {
         metadata.current[i] = true;
       });
       player.on(Mpegts.Events.ERROR, (errorType, errorDetail, errorInfo) => {
-        console.log(errorType, errorDetail, errorInfo);
+        // console.log(errorType, errorDetail, errorInfo);
         updateStreamDiagnostic(i, {
           source: "mpegts",
           label: errorType || "mpegts error",
@@ -2177,31 +2462,43 @@ function getPlaybackStateLabel(value) {
             .filter(Boolean)
             .join(" | "),
         });
+        scheduleStreamRecovery(i, errorType || "mpegts error", {
+          delayMs: STREAM_ERROR_RECOVERY_DELAY_MS,
+          useRetry: true,
+        });
       });
       player.on(Mpegts.ErrorTypes.MEDIA_ERROR, (e) => {
-        console.log(e);
+        // console.log(e);
         updateStreamDiagnostic(i, {
           source: "mpegts",
           label: "media error",
           detail: normalizeDiagnosticDetail(e),
         });
+        scheduleStreamRecovery(i, "mpegts media error", {
+          delayMs: STREAM_ERROR_RECOVERY_DELAY_MS,
+          useRetry: true,
+        });
       });
       player.on(Mpegts.ErrorTypes.NETWORK_ERROR, (e) => {
-        console.log(e);
+        // console.log(e);
         updateStreamDiagnostic(i, {
           source: "mpegts",
           label: "network error",
           detail: normalizeDiagnosticDetail(e),
         });
+        scheduleStreamRecovery(i, "mpegts network error", {
+          delayMs: STREAM_ERROR_RECOVERY_DELAY_MS,
+          useRetry: true,
+        });
       });
       player.on(Mpegts.ErrorTypes.OTHER_ERROR, (e) => {
-        console.log(e);
+        // console.log(e);
         updateStreamDiagnostic(i, {
           source: "mpegts",
           label: "other error",
           detail: normalizeDiagnosticDetail(e),
         });
-        handlePlayerError(e);
+        handlePlayerError(e, i);
       });
 
       const targetStore = recovery ? standbyHlsArr.current : hlsArr.current;
@@ -2213,7 +2510,15 @@ function getPlaybackStateLabel(value) {
 
 
     } catch (e) {
-      console.log(e);
+      updateStreamDiagnostic(i, {
+        source: "mpegts",
+        label: "create player error",
+        detail: normalizeDiagnosticDetail(e),
+      });
+      scheduleStreamRecovery(i, "create player error", {
+        delayMs: STREAM_ERROR_RECOVERY_DELAY_MS,
+        useRetry: true,
+      });
     }
 
   }
@@ -2469,19 +2774,6 @@ function getPlaybackStateLabel(value) {
 
   function renderTileToolbar(index, cameraName, options = {}) {
     const { fullscreen = false } = options;
-
-    if (isTileReconnecting(index, cameraName)) {
-      return (
-        <div className="live-tile-toolbar">
-          <span
-            className="live-tile-reconnecting-label"
-            title="Stream is reconnecting"
-          >
-            Reconnecting
-          </span>
-        </div>
-      );
-    }
 
     return (
       <div className="live-tile-toolbar">
@@ -3235,6 +3527,7 @@ function getPlaybackStateLabel(value) {
     waitOrPlay.current[index] = preserveFrame ? "r" : "l";
     checkWaitOrPlay.current[index] = Date.now();
     videoLoaded.current[index] = true;
+    resetStreamProgress(index);
     syncPosterToVideo(index);
     markStreamRuntimeChanged();
     if (!preserveFrame) {
@@ -3251,7 +3544,15 @@ function getPlaybackStateLabel(value) {
   async function retryStreamAtIndex(index) {
     const currentAttempts = streamLoadAttempts.current[index] || 1;
     const cameraName = getTileCameraName(index);
-    const shouldShowOffline = shouldForceTileOffline(index, cameraName);
+    if (getSelectedStreamDownPosterStatus(index, cameraName)) {
+      syncPosterToVideo(index);
+      return;
+    }
+    const keepLastFrameVisible = shouldKeepLastFrameVisible(index, {
+      hasCameraAssigned: Boolean((cameraName || "").trim()),
+    });
+    const shouldShowOffline =
+      !keepLastFrameVisible && shouldForceTileOffline(index, cameraName);
 
     streamLoadAttempts.current[index] = currentAttempts + 1;
     waitOrPlay.current[index] = shouldShowOffline ? "o" : "r";
@@ -3276,6 +3577,90 @@ function getPlaybackStateLabel(value) {
     } catch (e) {
       console.log(e);
     }
+  }
+
+  function scheduleStreamRecovery(
+    index,
+    reason = "stream recovery",
+    {
+      delayMs = STREAM_ERROR_RECOVERY_DELAY_MS,
+      resetAttempts = false,
+      preserveFrame = true,
+      useRetry = true,
+    } = {}
+  ) {
+    const normalizedIndex = getNormalizedTileIndex(index);
+    if (normalizedIndex === null || !videoLoaded.current[normalizedIndex]) {
+      return false;
+    }
+
+    const now = Date.now();
+    if (isStreamRecoveryBusy(normalizedIndex, now)) {
+      return false;
+    }
+
+    const cameraName = getTileCameraName(normalizedIndex);
+    if (getCameraStatus(cameraName).live === false) {
+      forceTileOffline(normalizedIndex);
+      return false;
+    }
+
+    if (getSelectedStreamDownPosterStatus(normalizedIndex, cameraName)) {
+      syncPosterToVideo(normalizedIndex);
+      return false;
+    }
+
+    streamRecoveryReasonRef.current[normalizedIndex] = reason;
+    waitOrPlay.current[normalizedIndex] = "r";
+    checkWaitOrPlay.current[normalizedIndex] = now;
+    syncPosterToVideo(normalizedIndex);
+    markStreamRuntimeChanged();
+
+    const runRecovery = async () => {
+      streamRecoveryTimeoutRef.current[normalizedIndex] = null;
+      if (!videoLoaded.current[normalizedIndex]) {
+        streamRecoveryReasonRef.current[normalizedIndex] = null;
+        return;
+      }
+
+      const latestCameraName = getTileCameraName(normalizedIndex);
+      if (getCameraStatus(latestCameraName).live === false) {
+        streamRecoveryReasonRef.current[normalizedIndex] = null;
+        forceTileOffline(normalizedIndex);
+        return;
+      }
+
+      if (getSelectedStreamDownPosterStatus(normalizedIndex, latestCameraName)) {
+        streamRecoveryReasonRef.current[normalizedIndex] = null;
+        syncPosterToVideo(normalizedIndex);
+        return;
+      }
+
+      streamRecoveryInFlightRef.current[normalizedIndex] = true;
+      try {
+        if (useRetry) {
+          await retryStreamAtIndex(normalizedIndex);
+        } else {
+          await restartStreamAtIndex(normalizedIndex, {
+            resetAttempts,
+            preserveFrame,
+          });
+        }
+      } catch (e) {
+        console.log(e);
+      } finally {
+        streamRecoveryInFlightRef.current[normalizedIndex] = false;
+        streamRecoveryReasonRef.current[normalizedIndex] = null;
+        streamRecoveryCooldownUntilRef.current[normalizedIndex] =
+          Date.now() + STREAM_RECOVERY_COOLDOWN_MS;
+      }
+    };
+
+    streamRecoveryTimeoutRef.current[normalizedIndex] = setTimeout(
+      runRecovery,
+      Math.max(0, delayMs)
+    );
+    return true;
   }
 
   function togglePrimaryStreamMode() {
@@ -3331,8 +3716,8 @@ function getPlaybackStateLabel(value) {
 
     // }
 
-    console.log(bigVideo.current.style.transform)
-    console.log("DRAGGGGGGINGGNG STARTED")
+    // console.log(bigVideo.current.style.transform)
+    // console.log("DRAGGGGGGINGGNG STARTED")
 
 
     const rect = container.current.getBoundingClientRect();
@@ -3349,7 +3734,7 @@ function getPlaybackStateLabel(value) {
 
   function drag(e) {
     if (!isDragging.current || !zoomEnabled.current) return;
-    console.log("DRAGGGGGGINGGNG STARTED")
+    // console.log("DRAGGGGGGINGGNG STARTED")
     const rect = container.current.getBoundingClientRect();
     let currentX = e.clientX - rect.left;
     let currentY = e.clientY - rect.top;
@@ -3367,7 +3752,7 @@ function getPlaybackStateLabel(value) {
 
   function stopDragging(e) {
     if (!isDragging.current || !zoomEnabled.current) return;
-    console.log("DRAGGGGGGINGGNG STOPPED")
+    // console.log("DRAGGGGGGINGGNG STOPPED")
     isDragging.current = false
 
     selectionBox.current.style.display = 'none';
@@ -3454,19 +3839,39 @@ function getPlaybackStateLabel(value) {
 
   useEffect(() => {
     const retryIntervalId = setInterval(() => {
+      const now = Date.now();
       for (let i = 0; i <= TOTAL_GRID_SLOTS; i++) {
         if (!videoLoaded.current[i]) {
           continue;
         }
 
+        if (waitOrPlay.current[i] === "p") {
+          const { stalled, stallMs } = checkStreamFrameProgress(i, now);
+          if (stalled) {
+            updateStreamDiagnostic(i, {
+              source: "frame-watchdog",
+              label: "frame progress stalled",
+              detail: `No decoded frame/time progress for ${Math.round(stallMs / 1000)}s`,
+            });
+            scheduleStreamRecovery(i, "frame progress stalled", {
+              delayMs: 0,
+              useRetry: true,
+            });
+          }
+          continue;
+        }
+
         if (
-          waitOrPlay.current[i] === "p" ||
-          Date.now() - (checkWaitOrPlay.current[i] || 0) < STREAM_RETRY_INTERVAL_MS
+          isStreamRecoveryBusy(i, now) ||
+          now - (checkWaitOrPlay.current[i] || 0) < STREAM_RETRY_INTERVAL_MS
         ) {
           continue;
         }
 
-        retryStreamAtIndex(i);
+        scheduleStreamRecovery(i, "stream retry interval", {
+          delayMs: 0,
+          useRetry: true,
+        });
       }
     }, STREAM_RETRY_INTERVAL_MS);
 
@@ -3498,14 +3903,14 @@ function getPlaybackStateLabel(value) {
       }
       event.stopImmediatePropagation();
       event.preventDefault();
-      console.log("Key pressed:", {
-        key: event.key,
-        keyCode: event.keyCode,
-        which: event.which,
-        altKey: event.altKey,
-        ctrlKey: event.ctrlKey,
-        shiftKey: event.shiftKey,
-      });
+      // console.log("Key pressed:", {
+      //   key: event.key,
+      //   keyCode: event.keyCode,
+      //   which: event.which,
+      //   altKey: event.altKey,
+      //   ctrlKey: event.ctrlKey,
+      //   shiftKey: event.shiftKey,
+      // });
       const fullElement = document.getElementById("vid-div-full")
       const gridValue = getGridSlotCount(layout, layout1, layout2, grid);
       const columnCount = getGridColumnCount(layout, layout1, layout2, grid);
@@ -3525,7 +3930,7 @@ function getPlaybackStateLabel(value) {
       } else if (fullElement.classList.contains('hidden') && event.key === "Enter") {
         // Call your fullscreen function for selectedIndex
         const videoElem = document.getElementById("hls-" + selectedIndex);
-        console.log(selectedIndex)
+        // console.log(selectedIndex)
         if (videoElem) {
           fullscreen({ target: videoElem });
         }
@@ -3590,11 +3995,11 @@ function getPlaybackStateLabel(value) {
 
     // Function to handle keyup events
     const handleKeyUp = (event) => {
-      console.log("Key released:", {
-        key: event.key,
-        keyCode: event.keyCode,
-        which: event.which,
-      });
+      // console.log("Key released:", {
+      //   key: event.key,
+      //   keyCode: event.keyCode,
+      //   which: event.which,
+      // });
       if (["w", "a", "s", "d", "q", "e", "z", "f", "W", "A", "S", "D", "Q", "E", "Z", "F", "PageUp", "PageDown", "0", "1"].includes(event.key)) {
         previousKey.current = "";
         ptzStop();
@@ -3687,6 +4092,10 @@ function getPlaybackStateLabel(value) {
         mediaError?.message ||
         (mediaError?.code ? `HTMLMediaElement error code ${mediaError.code}` : "Unknown video element error"),
     });
+    scheduleStreamRecovery(numid, "html5 video error", {
+      delayMs: STREAM_ERROR_RECOVERY_DELAY_MS,
+      useRetry: true,
+    });
   }
 
   function checkplay(ev) {
@@ -3702,9 +4111,18 @@ function getPlaybackStateLabel(value) {
       return;
     }
 
+    if (
+      isVideoSurfaceReady(ev?.currentTarget || ev?.target, {
+        requireAdvance: false,
+      })
+    ) {
+      setLatchedFrame(numid, true);
+    }
+
     waitOrPlay.current[numid] = "p";
     checkWaitOrPlay.current[numid] = Date.now();
     streamLoadAttempts.current[numid] = 0;
+    recordStreamProgressBaseline(numid, ev?.currentTarget || ev?.target);
     resetStreamDiagnostic(numid);
     setStreamPoster(numid, STREAM_POSTER_STATUS.IDLE);
     markStreamRuntimeChanged();
@@ -3732,7 +4150,7 @@ function getPlaybackStateLabel(value) {
       const groupData = await axios
         .get(apiUrl + "camera_group_list/")
         .catch((res) => {
-          console.log(res);
+          // console.log(res);
         });
       const groupsData = Array.isArray(groupData?.data) ? groupData.data : [];
       const uniqueDevices = extractUniqueDevices(groupsData);
@@ -3744,7 +4162,7 @@ function getPlaybackStateLabel(value) {
       cameraDevicesRef.current = uniqueDevices;
 
       uniqueDevices.forEach((device) => {
-        console.log(" ports are : " + device.device_id);
+        // console.log(" ports are : " + device.device_id);
         idmap.current[device.device_name] = device.device_id;
         ports.current[device.device_name] = "stream" + (parseInt(device.device_id) % 5) + "/";
         ptzCamerasList.current[device.device_name] = [
@@ -3766,7 +4184,7 @@ function getPlaybackStateLabel(value) {
 
       // console.log(data)
       setGroups(groupsData);
-      console.log(groupsData);
+      // console.log(groupsData);
     } catch (e) {
       console.log(e);
     }
@@ -3788,7 +4206,7 @@ function getPlaybackStateLabel(value) {
       vid.controls = false;
       if (sessionStorage.getItem("hls-" + i)) {
         if (sessionStorage.getItem(parseInt(i) + "-angle")) {
-          console.log("inside first rotate");
+          // console.log("inside first rotate");
         }
         videoLoaded.current[i] = true;
         // videoLoaded.current[videoCount]=true;
@@ -3800,11 +4218,11 @@ function getPlaybackStateLabel(value) {
           sessionStorage.getItem("id-" + i)
         );
         const url = getStreamUrlFromPath(sessionStorage.getItem("hls-" + i), i);
-        console.log("url is " + url);
+        // console.log("url is " + url);
         createHLS(url, video, i, { resetAttempts: true });
         const angle = sessionStorage.getItem(parseInt(i) + "-angle");
         const scale = sessionStorage.getItem(parseInt(i) + "-scale");
-        console.log(angle + " " + scale);
+        // console.log(angle + " " + scale);
         videoRotateRef.current[
           parseInt(i)
         ].style.transform = `rotate(${angle}deg) scale(${scale})`;
@@ -3866,6 +4284,9 @@ function getPlaybackStateLabel(value) {
       if (interval.current) {
         clearInterval(interval.current);
       }
+      for (let recoveryIndex = 0; recoveryIndex <= TOTAL_GRID_SLOTS; recoveryIndex += 1) {
+        clearStreamRecoveryState(recoveryIndex);
+      }
       for (var i in hlsArr.current) {
         if (hlsArr.current[i].hls)
           try {
@@ -3897,29 +4318,57 @@ function getPlaybackStateLabel(value) {
       return;
     }
 
+    const previousLiveStatus = previousCameraLiveStatusRef.current || {};
+    const nextLiveStatus = {};
+    Object.entries(cameraBackendStatus || {}).forEach(([cameraName, status]) => {
+      nextLiveStatus[cameraName] = status?.live ?? null;
+    });
+
     for (let index = 0; index <= TOTAL_GRID_SLOTS; index += 1) {
       const cameraName = getTileCameraName(index);
       if (!cameraName) {
         continue;
       }
 
+      const keepLastFrameVisible = shouldKeepLastFrameVisible(index, {
+        hasCameraAssigned: Boolean(cameraName),
+      });
       const status = getCameraStatus(cameraName);
-      if (status.live !== false) {
+      const previousLive = previousLiveStatus[cameraName];
+
+      if (status.live === false) {
+        if (waitOrPlay.current[index] !== "o") {
+          waitOrPlay.current[index] = "o";
+          checkWaitOrPlay.current[index] = Date.now();
+          markStreamRuntimeChanged();
+        }
+
+        if (streamPosterStatus.current[index] !== STREAM_POSTER_STATUS.OFFLINE) {
+          setStreamPoster(index, STREAM_POSTER_STATUS.OFFLINE);
+        } else {
+          syncPosterToVideo(index);
+        }
         continue;
       }
 
-      if (waitOrPlay.current[index] !== "o") {
-        waitOrPlay.current[index] = "o";
-        checkWaitOrPlay.current[index] = Date.now();
-        markStreamRuntimeChanged();
-      }
-
-      if (streamPosterStatus.current[index] !== STREAM_POSTER_STATUS.OFFLINE) {
-        setStreamPoster(index, STREAM_POSTER_STATUS.OFFLINE);
-      } else {
-        syncPosterToVideo(index);
+      if (
+        previousLive === false &&
+        status.live === true &&
+        videoLoaded.current[index]
+      ) {
+        if (keepLastFrameVisible) {
+          setStreamPoster(index, STREAM_POSTER_STATUS.IDLE);
+        }
+        scheduleStreamRecovery(index, "camera came online", {
+          delayMs: 0,
+          resetAttempts: true,
+          preserveFrame: keepLastFrameVisible,
+          useRetry: false,
+        });
       }
     }
+
+    previousCameraLiveStatusRef.current = nextLiveStatus;
   }, [cameraBackendStatus, hasLoadedCameraStatuses]);
 
   useEffect(() => {
@@ -3929,9 +4378,22 @@ function getPlaybackStateLabel(value) {
         continue;
       }
 
+      const keepLastFrameVisible = shouldKeepLastFrameVisible(index, {
+        hasCameraAssigned: Boolean(cameraName),
+      });
       const desiredPosterStatus = getSelectedStreamDownPosterStatus(index, cameraName);
       const currentPosterStatus = streamPosterStatus.current[index];
       const currentWaitState = waitOrPlay.current[index];
+      const selectedStreamKey = getSelectedStreamKey(index);
+      const selectedStreamStatus =
+        getPosterHealth(cameraName)[`${selectedStreamKey}Status`] || "unknown";
+      const isOfflinePoster =
+        currentPosterStatus === STREAM_POSTER_STATUS.OFFLINE;
+      const isSelectedStreamDownPoster =
+        currentPosterStatus === STREAM_POSTER_STATUS.PRIMARY_DOWN ||
+        currentPosterStatus === STREAM_POSTER_STATUS.SECONDARY_DOWN;
+      const isRecoverableDownPoster =
+        isOfflinePoster || isSelectedStreamDownPoster;
 
       if (desiredPosterStatus) {
         if (desiredPosterStatus === STREAM_POSTER_STATUS.OFFLINE) {
@@ -3950,42 +4412,63 @@ function getPlaybackStateLabel(value) {
           continue;
         }
 
-        if (currentPosterStatus !== desiredPosterStatus) {
-          setStreamPoster(index, desiredPosterStatus);
-        } else {
-          syncPosterToVideo(index);
+        if (keepLastFrameVisible) {
+          if (currentPosterStatus !== desiredPosterStatus) {
+            setStreamPoster(index, desiredPosterStatus);
+          } else {
+            syncPosterToVideo(index);
+          }
+          continue;
         }
+
+        const hasActivePlayer = Boolean(hlsArr.current[index]?.hls);
+        const hasStandbyPlayer = Boolean(standbyHlsArr.current[index]?.hls);
+        if (
+          currentWaitState !== "o" ||
+          currentPosterStatus !== desiredPosterStatus ||
+          hasActivePlayer ||
+          hasStandbyPlayer
+        ) {
+          forceTileSelectedStreamDown(index, desiredPosterStatus);
+          continue;
+        }
+
+        syncPosterToVideo(index);
         continue;
       }
 
       if (
-        currentWaitState === "o" &&
-        currentPosterStatus === STREAM_POSTER_STATUS.OFFLINE &&
+        isRecoverableDownPoster &&
         videoLoaded.current[index]
       ) {
-        restartStreamAtIndex(index, {
+        if (
+          (isOfflinePoster && getCameraStatus(cameraName).live !== true) ||
+          (isSelectedStreamDownPoster && selectedStreamStatus !== "running")
+        ) {
+          syncPosterToVideo(index);
+          continue;
+        }
+
+        if (keepLastFrameVisible) {
+          setStreamPoster(index, STREAM_POSTER_STATUS.IDLE);
+        }
+        scheduleStreamRecovery(index, "stream status recovered", {
+          delayMs: 0,
           resetAttempts: true,
-          preserveFrame: false,
-        }).catch((e) => {
-          console.log(e);
+          preserveFrame: keepLastFrameVisible,
+          useRetry: false,
         });
         continue;
       }
 
-      const isSelectedStreamDownPoster =
-        currentPosterStatus === STREAM_POSTER_STATUS.PRIMARY_DOWN ||
-        currentPosterStatus === STREAM_POSTER_STATUS.SECONDARY_DOWN;
-
-      if (!isSelectedStreamDownPoster) {
+      if (isRecoverableDownPoster && !videoLoaded.current[index]) {
+        setStreamPoster(index, STREAM_POSTER_STATUS.IDLE);
         continue;
       }
 
-      if (currentWaitState === "l") {
-        setStreamPoster(index, STREAM_POSTER_STATUS.LOADING);
-      } else if (currentWaitState === "o") {
-        setStreamPoster(index, STREAM_POSTER_STATUS.OFFLINE);
-      } else {
-        setStreamPoster(index, STREAM_POSTER_STATUS.IDLE);
+      if (keepLastFrameVisible) {
+        syncPosterToVideo(index);
+        continue;
       }
     }
   }, [
@@ -4041,7 +4524,7 @@ function getPlaybackStateLabel(value) {
     message.rate = 1
     const speechSynthesis = window.speechSynthesis;
     const voiceList = speechSynthesis.getVoices();
-    console.log("GETTING AUDIO")
+    // console.log("GETTING AUDIO")
     message.voice = voiceList[2];
     if (x == 'motion')
       message.text = "Motion Detected";
@@ -4064,7 +4547,7 @@ function getPlaybackStateLabel(value) {
     const socket = new WebSocket(motionURL, "echo-protocol");
     motionSocketRef.current = socket;
     socket.onconnect = function () {
-      console.log("connected");
+      // console.log("connected");
     };
     socket.onmessage = function (event) {
       let data;
@@ -4103,7 +4586,7 @@ function getPlaybackStateLabel(value) {
 
       // handleMotionClose();
       let alarmValue = JSON.parse(localStorage.getItem("alarms"));
-      console.log("alarm value is " + JSON.stringify(alarmValue));
+      // console.log("alarm value is " + JSON.stringify(alarmValue));
       if (!data.event) {
         data.event = "motion"
       }
@@ -4134,8 +4617,8 @@ function getPlaybackStateLabel(value) {
         : null;
       // Temporarily disable popups for video-loss events.
       const popupEnabledForEvent = !!(alarmForEvent && alarmForEvent.enabled && alarmForEvent.popup) && !isVideoLossEvent;
-      console.log("websocket data is " + event.data);
-      console.log('devce is ' + ports.current[data.device_name] + data.device_name)
+      // console.log("websocket data is " + event.data);
+      // console.log('devce is ' + ports.current[data.device_name] + data.device_name)
       // localStorage.setItem("videoURL", data.device_name);
       setmotioncamera(data.device_name);
       const streamPath = ports.current[data.device_name] + data.device_name;
@@ -4157,7 +4640,7 @@ function getPlaybackStateLabel(value) {
       }
 
       alarmValue.map(alarm => {
-        console.log("checking alarm " + alarm.name + " with event " + data.event)
+        // console.log("checking alarm " + alarm.name + " with event " + data.event)
         if (alarm.name == data.event) {
           if (alarm.enabled) {
             if (alarm.sound) {
@@ -4312,7 +4795,7 @@ function getPlaybackStateLabel(value) {
   };
 
   async function addVideo(event) {
-    console.log("event.target.value = " + event.target.innerText);
+    // console.log("event.target.value = " + event.target.innerText);
     const selectedCamera = event.target.innerText;
     const url = getStreamUrlForCamera(selectedCamera, videoCount);
 
@@ -4376,12 +4859,12 @@ function getPlaybackStateLabel(value) {
       selectedCamera,
       "(" + idmap.current[selectedCamera] + ")"
     );
-    console.log(
-      "text = " +
-      document.getElementById("cen-" + parseInt(videoCount)).innerText
-    );
+    // console.log(
+    //   "text = " +
+    //   document.getElementById("cen-" + parseInt(videoCount)).innerText
+    // );
 
-    console.log("video id = " + "hls-" + parseInt(videoCount));
+    // console.log("video id = " + "hls-" + parseInt(videoCount));
     markStreamLoading(videoCount, url, { resetAttempts: true });
     video.load();
     await waitForPosterPaint();
@@ -4465,7 +4948,7 @@ function getPlaybackStateLabel(value) {
           },
         })
         .then((res) => {
-          console.log(res);
+          // console.log(res);
         })
         .catch((err) => {
           console.log(err);
@@ -4519,8 +5002,8 @@ function getPlaybackStateLabel(value) {
         resetVideoElementSurface(videoElement);
         resetVideoElementSurface(standbyVideoElement);
 
-        console.log("url = " + hlsArr.current[videoC].url);
-        console.log("index = " + videoC);
+        // console.log("url = " + hlsArr.current[videoC].url);
+        // console.log("index = " + videoC);
       } catch (e) {
         console.log(e);
       } finally {
@@ -4589,7 +5072,7 @@ function getPlaybackStateLabel(value) {
     const performDrop = async () => {
       if (dragKind === "camera" || !dragKind) {
         const cameraName = ev.dataTransfer.getData("text");
-        console.log("text = " + cameraName);
+        // console.log("text = " + cameraName);
         logActivity("Livestream played for camera " + cameraName);
         const id = ev.target.id;
         rotateList.current.push(cameraName);
@@ -4652,11 +5135,11 @@ function getPlaybackStateLabel(value) {
           cameraName,
           "(" + idmap.current[cameraName] + ")"
         );
-        console.log(
-          "text = " + document.getElementById("cen-" + parseInt(vidc)).innerText
-        );
+        // console.log(
+        //   "text = " + document.getElementById("cen-" + parseInt(vidc)).innerText
+        // );
 
-        console.log("video id = " + "hls-" + parseInt(vidc));
+        // console.log("video id = " + "hls-" + parseInt(vidc));
         var url = getStreamUrlForCamera(cameraName, vidc);
         createHLS(url, video, vidc);
         setVideoCount((vidc + 1) % ((grid + 1) * (grid + 1)));
@@ -4675,13 +5158,13 @@ function getPlaybackStateLabel(value) {
         else if (video2Id.length === 7)
           vidcount2 = video2Id[4] + video2Id[5] + video2Id[6];
 
-        console.log("vid 1  = " + vidcount1);
-        console.log("vid 2  = " + vidcount2);
+        // console.log("vid 1  = " + vidcount1);
+        // console.log("vid 2  = " + vidcount2);
 
         const cameraName1 = document.getElementById("cen-" + vidcount1).innerText;
         const cameraName2 = document.getElementById("cen-" + vidcount2).innerText;
-        console.log("camera1 " + cameraName1);
-        console.log("camera2 " + cameraName2);
+        // console.log("camera1 " + cameraName1);
+        // console.log("camera2 " + cameraName2);
         const angle1 = sessionStorage.getItem(parseInt(vidcount1) + "-angle")
           ? sessionStorage.getItem(parseInt(vidcount1) + "-angle")
           : 0;
@@ -4715,7 +5198,7 @@ function getPlaybackStateLabel(value) {
         sessionStorage.setItem(vidcount1 + "-scale", scale2);
         sessionStorage.setItem(vidcount2 + "-angle", angle1);
         sessionStorage.setItem(vidcount2 + "-scale", scale1);
-        console.log(angle1 + " " + scale1 + " " + angle2 + " " + scale2);
+        // console.log(angle1 + " " + scale1 + " " + angle2 + " " + scale2);
 
         videoRotateRef.current[
           parseInt(vidcount1)
@@ -5389,7 +5872,7 @@ function getPlaybackStateLabel(value) {
     // Transform to have (0,0) at the center
     const relativeX = ((clickX - centerX) * 2) / rect.width;
     const relativeY = ((centerY - clickY) * 2) / rect.height; // Invert Y-axis to match typical Cartesian system
-    console.log("coordinates are " + relativeX + " and " + relativeY)
+    // console.log("coordinates are " + relativeX + " and " + relativeY)
     const camName = currentCam.current;
     const camCfg = ptzCamerasList.current[camName];
     if (camCfg) {
@@ -5402,7 +5885,7 @@ function getPlaybackStateLabel(value) {
       });
     }
     clickTimeout.current = setTimeout(() => {
-      console.log("timeout ended");
+      // console.log("timeout ended");
       clearTimeout(clickTimeout.current);
       clickTimeout.current = null;
     }, 100);
@@ -5411,7 +5894,7 @@ function getPlaybackStateLabel(value) {
     // relativeX = relativeX/rect.width
     // relativeY = relativeY/rect.height
 
-    console.log(`Relative Coordinates: (${relativeX}, ${relativeY})`);
+    // console.log(`Relative Coordinates: (${relativeX}, ${relativeY})`);
   }
   //**********************************************CLICK TO ZOOOOOOOOOOOOOOMMMMMMMMMMMM************************** */
   //     function clickToZoom(event){
@@ -5483,7 +5966,7 @@ function getPlaybackStateLabel(value) {
 
 
   function changeRes(value) {
-    console.log('RESOLUTION ' + value)
+    // console.log('RESOLUTION ' + value)
     sendPtzCommand(
       (camCfg) => `${api_node}changeRes/${camCfg[0].split(":")[0]}/${camCfg[1]}/${camCfg[2]}/${value}`,
       { logLabel: false }
@@ -6107,47 +6590,63 @@ function getPlaybackStateLabel(value) {
               </ul>
             </div>
           )}
-          <button
-            id="dropdownNavbarLinkR"
-            data-dropdown-toggle="dropdownNavbarrotate"
-            className={`mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 hover:bg-blue-700 focus:outline-none focus:ring-blue-800 ${rotate > 0 ? "bg-blue-700" : "bg-gray-600"}`}
-          >
-            Rotate
-            <FontAwesomeIcon className="ml-2 fa-flip-horizontal" icon={faClockRotateLeft} />
-            <div
-              id="dropdownNavbarrotate"
-              className="z-[99] hidden font-normal divide-y rounded-lg shadow w-24 bg-gray-700 divide-gray-600"
-            >
-              <ul className="text-xs text-gray-700 text-black p-1" aria-labelledby="dropdownNavbarLinkR">
-                {[15, 30, 45, 60].map(rVal => (
-                  <li key={`rotate-${rVal}`}>
-                    <button
-                      onClick={() => setRotate(rVal)}
-                      className={`w-full text-left my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${rotate === rVal ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
-                    >
-                      {rVal}s
-                    </button>
-                  </li>
-                ))}
-                <li>
-                  <button
-                    onClick={handleRotateModal}
-                    className="w-full text-left my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+              <div className="relative inline-flex">
+                <button
+                  id="dropdownNavbarLinkR"
+                  onClick={() => setDesktopRotateOpen((prev) => !prev)}
+                  aria-expanded={desktopRotateOpen}
+                  aria-controls="desktop-rotate-menu"
+                  className={`mt-1 mb-1.5 inline-flex items-center ml-2 text-white focus:ring-4 font-medium rounded-md text-xs px-2.5 py-1.5 mr-2 hover:bg-blue-700 focus:outline-none focus:ring-blue-800 ${rotate > 0 ? "bg-blue-700" : "bg-gray-600"}`}
+                  type="button"
+                >
+                  Rotate
+                  <FontAwesomeIcon className="ml-2 fa-flip-horizontal" icon={faClockRotateLeft} />
+                </button>
+                {desktopRotateOpen && (
+                  <div
+                    id="desktop-rotate-menu"
+                    className="absolute left-2 top-full z-[99] font-normal divide-y rounded-lg shadow w-24 bg-gray-700 divide-gray-600"
                   >
-                    Custom
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => setRotate(0)}
-                    className={`w-full text-left my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${rotate === 0 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
-                  >
-                    No Rotate
-                  </button>
-                </li>
-              </ul>
-            </div>
-          </button>
+                    <ul className="text-xs text-gray-700 text-black p-1" aria-labelledby="dropdownNavbarLinkR">
+                      {[15, 30, 45, 60].map(rVal => (
+                        <li key={`rotate-${rVal}`}>
+                          <button
+                            onClick={() => {
+                              setRotate(rVal);
+                              setDesktopRotateOpen(false);
+                            }}
+                            className={`w-full text-left my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${rotate === rVal ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                          >
+                            {rVal}s
+                          </button>
+                        </li>
+                      ))}
+                      <li>
+                        <button
+                          onClick={() => {
+                            handleRotateModal();
+                            setDesktopRotateOpen(false);
+                          }}
+                          className="w-full text-left my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs bg-gray-600 hover:bg-blue-700 focus:outline-none focus:ring-blue-800"
+                        >
+                          Custom
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          onClick={() => {
+                            setRotate(0);
+                            setDesktopRotateOpen(false);
+                          }}
+                          className={`w-full text-left my-0.5 px-2 py-1 rounded text-white focus:ring-4 font-medium text-xs ${rotate === 0 ? "bg-blue-700" : "bg-gray-600"} hover:bg-blue-700 focus:outline-none focus:ring-blue-800`}
+                        >
+                          No Rotate
+                        </button>
+                      </li>
+                    </ul>
+                  </div>
+                )}
+              </div>
           <button
             onClick={() => {
               removeAll();
@@ -6475,12 +6974,12 @@ function getPlaybackStateLabel(value) {
       </div>
       <div
         id="drawer-right"
-        className="shadow-lg liveSideBar fixed right-0 z-40 w-64 p-4 overflow-hidden transition-transform translate-x-full bg-gray-800"
-        tabindex="-1"
+        className="shadow-lg liveSideBar ll-sidepanel fixed right-0 z-40 w-64 p-4 overflow-hidden transition-transform translate-x-full"
+        tabIndex="-1"
         aria-labelledby="drawer-right-label"
       >
-        <div className="flex justify-between items-center mb-4">
-          <h2 id="drawer-right-label" className="text-sm font-semibold text-gray-400 truncate" title={currentCam.current}>
+        <div className="ll-sidepanel-header flex justify-between items-center mb-4">
+          <h2 id="drawer-right-label" className="ll-sidepanel-title text-sm font-semibold truncate" title={currentCam.current}>
             Camera: {currentCam.current}
           </h2>
           <button
@@ -6489,24 +6988,24 @@ function getPlaybackStateLabel(value) {
             type="button"
             data-drawer-hide="drawer-right"
             aria-controls="drawer-right"
-            className="text-gray-400 bg-transparent rounded-lg text-xs p-1.5 inline-flex items-center justify-center hover:bg-gray-600 hover:text-white"
+            className="ll-sidepanel-close rounded-lg text-xs p-1.5 inline-flex items-center justify-center"
             title="Close Controls"
           >
             <svg className="w-3 h-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 14 14"><path stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="m1 1 6 6m0 0 6 6M7 7l6-6M7 7l-6 6" /></svg>
             <span className="sr-only">Close menu</span>
           </button>
         </div>
-        <div className="flex place-content-center mb-4">
-          <div className="flex justify-center mb-4">
+        <div className="ll-sidepanel-tabbar flex place-content-center mb-4">
+          <div className="flex justify-center mb-4 gap-2">
             <button
-              className={`px-4 py-1 text-sm font-medium border rounded-l-lg focus:z-10 focus:ring-2 border-white focus:text-blue-500 focus:ring-blue-700 ${!ptzAndImage ? 'bg-blue-700 text-white' : 'bg-gray-600 text-gray-400 hover:text-white hover:bg-gray-700'}`}
+              className={`ll-sidepanel-tab px-4 py-1 text-sm font-medium ${!ptzAndImage ? "is-active" : ""}`}
               onClick={() => setPtzAndImage(false)}
               title="Show PTZ Controls"
             >
               PTZ
             </button>
             <button
-              className={`px-4 py-1 text-sm font-medium border rounded-r-lg focus:z-10 focus:ring-2 border-white focus:text-blue-500 focus:ring-blue-700 ${ptzAndImage ? 'bg-blue-700 text-white' : 'bg-gray-600 text-gray-400 hover:text-white hover:bg-gray-700'}`}
+              className={`ll-sidepanel-tab px-4 py-1 text-sm font-medium ${ptzAndImage ? "is-active" : ""}`}
               onClick={() => { setPtzAndImage(true); if (currentCam.current !== "NONE") videoSource(); }} // Fetch image settings on switch
               title="Show Image Settings"
             >
@@ -6515,7 +7014,7 @@ function getPlaybackStateLabel(value) {
           </div>
         </div>
         {ptzAndImage ? (
-          <div className="space-y-4 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 150px)' }}> {/* Allow scrolling for image settings */}
+          <div className="ll-sidepanel-content space-y-4 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 150px)' }}> {/* Allow scrolling for image settings */}
             <h3 className="text-center text-base font-semibold text-gray-400 mb-3">Image Settings</h3>
             {/* Brightness */}
             {typeof brightness === 'number' && (
@@ -6660,7 +7159,7 @@ function getPlaybackStateLabel(value) {
 
           </div>
         ) : (
-          <div className="h-full space-y-4 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 200px)' }}>
+          <div className="ll-sidepanel-content h-full space-y-4 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 200px)' }}>
             <h3 className="text-center text-base font-semibold text-gray-400 mb-3">PTZ Controls</h3>
             {/* Directional Pad */}
             <div className="grid grid-cols-3 gap-1 justify-items-center w-4/5 mx-auto">
@@ -6967,6 +7466,7 @@ function getPlaybackStateLabel(value) {
                 // if (layout && i > 20) break;
                 list.push(
                   <div
+                    key={`tile-${i}`}
                     id={"vid-div-" + i}
                     onDoubleClick={(e) => {
                       fullscreen(e);

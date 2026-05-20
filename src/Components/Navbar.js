@@ -401,7 +401,7 @@ export default function AlternateNav() {
       </div >
 
       {/* {drawerOpen && ( */}
-      <div div
+      <div
         ref={sidebarRef}
         className={`navbox fixed left-0 top-0 h-full bg-gray-900 shadow-lg z-[120] overflow-hidden 
     transition-transform duration-500 ${drawerOpen ? "translate-x-0" : "-translate-x-full"

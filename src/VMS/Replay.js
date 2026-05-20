@@ -219,26 +219,39 @@ export default function Replay() {
     if (!camera) return;
     ev.dataTransfer.setData("text/plain", camera);
     ev.dataTransfer.setData("text", camera);
-    ev.dataTransfer.effectAllowed = "move";
+    ev.dataTransfer.effectAllowed = "copy";
   }
 
   function dragOverHandler(ev) {
     ev.preventDefault();
+    if (ev.dataTransfer) {
+      ev.dataTransfer.dropEffect = "copy";
+    }
   }
 
-  function dropHandler(ev) {
+  function dropHandler(ev, slotIndex) {
     ev.preventDefault();
+    ev.stopPropagation();
     const camera = (ev.dataTransfer.getData("text/plain") || ev.dataTransfer.getData("text") || "").trim();
     if (!camera) return;
 
+    const slotFromTile = ev.currentTarget?.dataset?.replaySlot
+      || ev.target?.closest?.("[data-replay-slot]")?.dataset?.replaySlot;
     const dropId = (ev.currentTarget?.id || ev.target?.id || "").toString();
     const match = dropId.match(/hls-(\d+)/);
-    if (!match) return;
-    const id_number = parseInt(match[1], 10) - 1;
+    const id_number = Number.isInteger(slotIndex)
+      ? slotIndex
+      : slotFromTile !== undefined
+        ? parseInt(slotFromTile, 10)
+        : match
+          ? parseInt(match[1], 10) - 1
+          : NaN;
     if (Number.isNaN(id_number) || id_number < 0) return;
 
     // Check camera-specific permission for view before proceeding
     ensureCameraPermission(camera, "view", () => {
+      setVideoCount(id_number);
+      setCurrentCount(id_number);
       setCameraName(camera);
       getVideoList(camera, id_number);
     });
@@ -1578,12 +1591,19 @@ export default function Replay() {
             {cameraList.map((camera) => {
               const hasAccess = hasCameraPermission(camera, "view");
               return (
-                <li draggable="true" onDragStart={(ev) => {
-                  ensureCameraPermission(camera, "view", () => {
-                    dragStartHandle(ev, camera)
-                  });
-                }
-                } style={{ opacity: hasAccess ? 1 : 0.5 }}>
+                <li
+                  key={camera}
+                  draggable={true}
+                  onDragStart={(ev) => {
+                    if (!hasAccess) {
+                      ev.preventDefault();
+                      ensureCameraPermission(camera, "view");
+                      return;
+                    }
+                    dragStartHandle(ev, camera);
+                  }}
+                  style={{ opacity: hasAccess ? 1 : 0.5 }}
+                >
                   <a
                     href="#"
                     className="flex items-center p-2 rounded-lg text-white hover:bg-gray-700"
@@ -1693,7 +1713,6 @@ export default function Replay() {
         style={{
           backgroundColor: darkMode != "false" ? "#202124" : "#ffffff",
           position: "relative",
-          zIndex: -1,
         }}
         className={
           "z-0 items-center mt-10 max-h-screen overflow-hidden sm:mr-60" +
@@ -1704,6 +1723,9 @@ export default function Replay() {
           <div className={"flexing "}>
             <div
               id="box-1"
+              data-replay-slot="0"
+              onDragOver={(ev) => dragOverHandler(ev)}
+              onDrop={(ev) => dropHandler(ev, 0)}
               onDoubleClick={() => maxmize(0)}
               className={
                 "vid-div videoContainer z-0" +
@@ -1795,6 +1817,9 @@ export default function Replay() {
 
             <div
               id="box-2"
+              data-replay-slot="1"
+              onDragOver={(ev) => dragOverHandler(ev)}
+              onDrop={(ev) => dropHandler(ev, 1)}
               onDoubleClick={() => maxmize(1)}
               className={
                 "vid-div videoContainer z-0" +
@@ -1886,6 +1911,9 @@ export default function Replay() {
             </div>
             <div
               id="box-3"
+              data-replay-slot="2"
+              onDragOver={(ev) => dragOverHandler(ev)}
+              onDrop={(ev) => dropHandler(ev, 2)}
               onDoubleClick={() => maxmize(2)}
               className={
                 " vid-div videoContainer z-0" +
@@ -1977,6 +2005,9 @@ export default function Replay() {
             </div>
             <div
               id="box-4"
+              data-replay-slot="3"
+              onDragOver={(ev) => dragOverHandler(ev)}
+              onDrop={(ev) => dropHandler(ev, 3)}
               onDoubleClick={() => maxmize(3)}
               className={
                 "vid-div videoContainer z-0" +
@@ -2067,6 +2098,10 @@ export default function Replay() {
               ></video>
             </div>
             <div
+              id="box-5"
+              data-replay-slot="4"
+              onDragOver={(ev) => dragOverHandler(ev)}
+              onDrop={(ev) => dropHandler(ev, 4)}
               className={
                 "vid-div videoContainer z-0" +
                 (grid == 0
@@ -2135,6 +2170,10 @@ export default function Replay() {
               ></video>
             </div>
             <div
+              id="box-6"
+              data-replay-slot="5"
+              onDragOver={(ev) => dragOverHandler(ev)}
+              onDrop={(ev) => dropHandler(ev, 5)}
               className={
                 "vid-div videoContainer z-0" +
                 (grid == 0
